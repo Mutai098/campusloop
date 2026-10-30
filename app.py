@@ -944,16 +944,23 @@ def mpesa_callback():
 @app.route('/listing/<int:listing_id>')
 def listing_detail(listing_id):
     listing = db.session.get(Listing, listing_id) or abort(404)
-    if listing.status != 'approved' and session.get('student_id') != listing.seller_id and not session.get('is_admin'):
+    student_id = session.get('student_id')
+    is_admin = bool(session.get('is_admin'))
+    # Public visitors can only open live listings. Sellers/admins can inspect their own
+    # listings, including sold/rejected items, without exposing those items publicly.
+    if listing.status != 'approved' and student_id != listing.seller_id and not is_admin:
         abort(404)
-    if session.get('student_id') != listing.seller_id and not session.get('is_admin'):
+    if student_id != listing.seller_id and not is_admin and listing.status == 'approved':
         listing.views = (listing.views or 0) + 1
         db.session.commit()
-    favorite = bool(session.get('student_id') and Bookmark.query.filter_by(student_id=session['student_id'], listing_id=listing.id).first())
+    favorite = bool(student_id and listing.status == 'approved' and Bookmark.query.filter_by(student_id=student_id, listing_id=listing.id).first())
     category = Category.query.filter_by(name=listing.category).first()
     specs = {}
-    try: specs = json.loads(listing.specifications or '{}')
-    except Exception: specs = {}
+    try:
+        raw_specs = json.loads(listing.specifications or '{}')
+        if isinstance(raw_specs, dict): specs = raw_specs
+    except Exception:
+        specs = {}
     tips = category_tips(category) if category else DEFAULT_BUYING_TIPS['Other']
     return render_template('listing_detail.html', listing=listing, favorite=favorite, specs=specs, buying_tips=tips)
 
