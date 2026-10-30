@@ -90,19 +90,28 @@ document.querySelectorAll('.alert').forEach(function(alert){window.setTimeout(fu
 (function(){
   const mobileNav=document.querySelector('.mobile-bottom-nav');
   if(mobileNav){
-    let lastScrollY=window.scrollY;
+    const mobileViewport=window.matchMedia('(max-width: 800px)');
+    let lastScrollY=Math.max(0,window.scrollY || document.documentElement.scrollTop || 0);
     let ticking=false;
+    let hidden=false;
+    function setMobileNavHidden(shouldHide){
+      if(!mobileViewport.matches) return;
+      hidden=shouldHide;
+      mobileNav.classList.toggle('nav-hidden',shouldHide);
+    }
     function updateMobileNav(){
-      const currentY=window.scrollY;
+      const currentY=Math.max(0,window.scrollY || document.documentElement.scrollTop || 0);
       const delta=currentY-lastScrollY;
-      if(Math.abs(delta)>=8){
-        if(currentY<=12 || delta<0){
-          mobileNav.classList.remove('nav-hidden');
-        }else if(delta>0){
-          mobileNav.classList.add('nav-hidden');
-        }
-        lastScrollY=currentY;
+      if(!mobileViewport.matches){
+        setMobileNavHidden(false);
+      }else if(currentY<=12){
+        setMobileNavHidden(false);
+      }else if(delta>4){
+        setMobileNavHidden(true);
+      }else if(delta<-4){
+        setMobileNavHidden(false);
       }
+      lastScrollY=currentY;
       ticking=false;
     }
     window.addEventListener('scroll',function(){
@@ -111,9 +120,13 @@ document.querySelectorAll('.alert').forEach(function(alert){window.setTimeout(fu
         ticking=true;
       }
     },{passive:true});
+    window.addEventListener('resize',function(){
+      if(!mobileViewport.matches) setMobileNavHidden(false);
+      lastScrollY=Math.max(0,window.scrollY || document.documentElement.scrollTop || 0);
+    },{passive:true});
+    updateMobileNav();
   }
 
-  const badge=document.getElementById('inboxBadge');
   const badge=document.getElementById('inboxBadge');
   const mobileBadge=document.getElementById('mobileInboxBadge');
   async function poll(){try{const r=await fetch('{{ url_for('inbox_state') }}',{cache:'no-store'});if(!r.ok)return;const d=await r.json();const count=d.message_count||0;[badge,mobileBadge].forEach(function(el){if(!el)return;el.textContent=count>99?'99+':count;el.classList.toggle('hidden',count<1);});}catch(e){}}
