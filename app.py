@@ -1222,7 +1222,7 @@ def inbox_state():
 def conversation_state(conversation_id):
     c=db.session.get(Conversation,conversation_id) or abort(404)
     if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
-    messages=[{'id':m.id,'body':m.body,'sender_id':m.sender_id,'sender':m.sender.username,'sender_name':m.sender.full_name,'avatar':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else ''),'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in c.messages]
+    messages=[{'id':m.id,'body':m.body,'sender_id':m.sender_id,'sender':m.sender.username,'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in c.messages]
     other_id=c.seller_id if session['student_id']==c.buyer_id else c.buyer_id
     state=typing_state.get(conversation_id)
     typing=bool(state and state[0]!=session['student_id'] and (datetime.utcnow()-state[1]).total_seconds()<4)
