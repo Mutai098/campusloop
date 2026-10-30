@@ -173,3 +173,25 @@
 .message-send-button:hover{transform:translateY(-1px);box-shadow:0 8px 18px #123d3120}
 .message-send-button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:800px){.conversation-stats{min-width:82px;font-size:.62rem}.conversation-card{gap:9px;padding:13px 12px}.conversation-avatar{width:42px;height:42px;border-radius:12px}.conversation-main h3{font-size:.92rem}.conversation-main p{font-size:.76rem}.conversation-unread{min-width:22px;height:22px}.message-send-button{width:46px;height:46px;flex-basis:46px}}
+
+/* Message sending progress */
+.pending-message{position:relative;opacity:.96}
+.send-progress{display:flex;align-items:center;gap:4px;margin-top:7px;height:10px;width:max-content}
+.send-progress span{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55;animation:sendDot 1s infinite ease-in-out}
+.send-progress span:nth-child(2){animation-delay:.14s}.send-progress span:nth-child(3){animation-delay:.28s}
+.message-send-button.sending{opacity:.7;pointer-events:none}
+.message-send-button:disabled{cursor:wait}
+@keyframes sendDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-3px);opacity:1}}
+/* Conversation-only chat refinements */
+@keyframes chatDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-3px);opacity:1}}
+.conversation-page .mobile-bottom-nav,.conversation-page footer{display:none!important}
+.conversation-page .wrap{padding-bottom:20px}
+.conversation-page .message-thread{scroll-behavior:auto}
+
+/* Other-person typing indicator: dots only, no username text. */
+.typing-indicator{display:flex;align-items:center;gap:4px;height:0;opacity:0;overflow:hidden;margin:0 0 0 2px;transition:opacity .16s ease,height .16s ease}
+.typing-indicator.show{height:18px;opacity:1}
+.typing-indicator span{width:5px;height:5px;border-radius:50%;background:var(--green);opacity:.45;animation:typingDot 1s infinite ease-in-out}
+.typing-indicator span:nth-child(2){animation-delay:.14s}
+.typing-indicator span:nth-child(3){animation-delay:.28s}
+@keyframes typingDot{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-3px);opacity:1}}

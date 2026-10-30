@@ -171,7 +171,7 @@ def inject_student_context():
                 ).all()
             ) if session.get('student_id') else 0
         ),
-        'notification_unread_count': Notification.query.filter_by(student_id=session.get('student_id'), is_read=False).count() if session.get('student_id') else 0,
+        'notification_unread_count': (Notification.query.filter_by(student_id=session.get('student_id'), is_read=False).filter(Notification.kind != 'message').count() if session.get('student_id') else 0),
         'site_contact': SiteSetting.query.first() if 'SiteSetting' in globals() else None,
     }
 
@@ -1139,23 +1139,24 @@ def conversation_view(conversation_id):
         body=request.form.get('body','').strip()
         if not body: return redirect(url_for('conversation_view', conversation_id=conversation.id))
         msg=Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body); db.session.add(msg); db.session.flush(); conversation.updated_at=datetime.utcnow()
-        recipient=conversation.seller_id if session['student_id']==conversation.buyer_id else conversation.buyer_id
-        db.session.add(Notification(student_id=recipient,title=f'New message from @{db.session.get(Student,session["student_id"]).username}',body=body[:160],kind='message',link=url_for('conversation_view',conversation_id=conversation.id)))
         db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
     # Mark this conversation read for this student only. Other unopened conversations retain their own counts.
     latest_message = Message.query.filter_by(conversation_id=conversation.id).order_by(Message.id.desc()).first()
     read_state = ConversationRead.query.filter_by(conversation_id=conversation.id, student_id=session['student_id']).first()
+    previous_last_read_id = read_state.last_read_message_id if read_state else 0
+    focus_message = Message.query.filter(
+        Message.conversation_id == conversation.id,
+        Message.sender_id != session['student_id'],
+        Message.id > previous_last_read_id
+    ).order_by(Message.id.asc()).first()
     if not read_state:
         read_state = ConversationRead(conversation_id=conversation.id, student_id=session['student_id'], last_read_message_id=latest_message.id if latest_message else 0)
         db.session.add(read_state)
     else:
         read_state.last_read_message_id = latest_message.id if latest_message else read_state.last_read_message_id
-    # Keep the existing notification system in sync for the opened conversation.
-    for n in Notification.query.filter_by(student_id=session['student_id'],kind='message',is_read=False).all():
-        if n.link == url_for('conversation_view',conversation_id=conversation.id): n.is_read=True
     db.session.commit()
     other=conversation.seller if session['student_id']==conversation.buyer_id else conversation.buyer
-    return render_template('conversation.html', conversation=conversation, other=other, current_id=session['student_id'])
+    return render_template('conversation.html', conversation=conversation, other=other, current_id=session['student_id'], focus_message_id=(focus_message.id if focus_message else None))
 
 @app.route('/message/<int:listing_id>', methods=['POST'])
 @student_required
@@ -1169,7 +1170,7 @@ def start_message(listing_id):
         conversation=Conversation(listing_id=listing.id,buyer_id=session['student_id'],seller_id=listing.seller_id); db.session.add(conversation); db.session.flush()
     body=request.form.get('body','').strip()
     if body:
-        db.session.add(Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body)); conversation.updated_at=datetime.utcnow(); db.session.add(Notification(student_id=conversation.seller_id,title=f'New message from @{db.session.get(Student,session["student_id"]).username}',body=body[:160],kind='message',link=url_for('conversation_view',conversation_id=conversation.id)))
+        db.session.add(Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body)); conversation.updated_at=datetime.utcnow()
     db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
 
 @app.route('/api/inbox-clear-unread', methods=['POST'])
@@ -1232,20 +1233,24 @@ def conversation_state(conversation_id):
 def conversation_typing(conversation_id):
     c=db.session.get(Conversation,conversation_id) or abort(404)
     if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
-    typing_state[conversation_id]=(session['student_id'],datetime.utcnow())
+    payload=request.get_json(silent=True) or {}
+    if payload.get('typing', True):
+        typing_state[conversation_id]=(session['student_id'],datetime.utcnow())
+    elif typing_state.get(conversation_id, (None,None))[0] == session['student_id']:
+        typing_state.pop(conversation_id, None)
     return {'ok':True}
 
 @app.route('/notifications')
 @student_required
 def notifications():
-    items=Notification.query.filter_by(student_id=session['student_id']).order_by(Notification.id.desc()).all()
+    items=Notification.query.filter_by(student_id=session['student_id']).filter(Notification.kind != 'message').order_by(Notification.id.desc()).all()
     Notification.query.filter_by(student_id=session['student_id'],is_read=False).update({'is_read':True},synchronize_session=False); db.session.commit()
     return render_template('notifications.html', notifications=items)
 
 @app.route('/notifications/read', methods=['POST'])
 @student_required
 def notifications_read():
-    Notification.query.filter_by(student_id=session['student_id'],is_read=False).update({'is_read':True},synchronize_session=False); db.session.commit(); return {'ok':True}
+    Notification.query.filter_by(student_id=session['student_id'],is_read=False).filter(Notification.kind != 'message').update({'is_read':True},synchronize_session=False); db.session.commit(); return {'ok':True}
 
 @app.route('/bookmarks')
 @student_required

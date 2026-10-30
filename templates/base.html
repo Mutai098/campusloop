@@ -7,7 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body class="{% if request.endpoint == 'conversation_view' %}conversation-page{% endif %}">
 <header class="top">
   <a class="brand" href="{{ url_for('home') }}" aria-label="CampusLoop home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3.75A2.25 2.25 0 0 1 8.25 1.5h7.5A2.25 2.25 0 0 1 18 3.75V22l-6-3.75L6 22V3.75Z"></path></svg></span> CampusLoop</a>
   {% if session.get('student_id') %}
@@ -38,7 +38,7 @@
   {% block content %}{% endblock %}
 </main>
 
-<footer>
+{% if request.endpoint != 'conversation_view' %}<footer>
   <div>CampusLoop · A marketplace for your campus community</div>
   {% if session.get('student_id') %}
   <div class="footer-links">
@@ -51,9 +51,9 @@
   {% else %}
   <div class="footer-copy">© 2026 CampusLoop. All rights reserved.</div>
   {% endif %}
-</footer>
+</footer>{% endif %}
 
-{% if session.get('student_id') %}
+{% if session.get('student_id') and request.endpoint != 'conversation_view' %}
 <nav class="mobile-bottom-nav" aria-label="Primary mobile navigation">
   <a class="mobile-nav-item{% if request.endpoint == 'home' %} active{% endif %}" href="{{ url_for('home') }}">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg><span>Home</span>
@@ -118,6 +118,7 @@ document.querySelectorAll('.alert').forEach(function(alert){window.setTimeout(fu
   document.addEventListener('submit',function(e){
     const form=e.target;
     if(form && form.tagName==='FORM'){
+      if(form.classList.contains('no-page-loader')) return;
       showLoader();
       timer=window.setTimeout(hideLoader,8000);
     }
