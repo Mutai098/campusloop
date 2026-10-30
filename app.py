@@ -573,7 +573,7 @@ def register():
         sent = send_email(student.email, 'Welcome to CampusLoop — verify your email',
                           f'Welcome to CampusLoop, {full_name}! Your account was created successfully and is ready for verification. Verify your email here: {verify_link}', html)
         if sent:
-            flash('Welcome to CampusLoop! Your account was created successfully. Check your email to verify your address; your account is ready; verify your email before signing in.', 'success')
+            flash('Welcome to CampusLoop! Check your email and verify your address before signing in.', 'success')
         else:
             flash('Your CampusLoop account was created successfully, but the welcome email could not be sent. Configure Brevo and try again from your profile.', 'warning')
         return redirect(url_for('login'))
@@ -749,8 +749,7 @@ def verify_email(token):
         return redirect(url_for('profile') if session.get('student_id') else url_for('login'))
     student.email_verified = True
     db.session.commit()
-    flash('Email verified successfully. You can now use your verified email for listing notifications and account recovery.', 'success')
-    return redirect(url_for('profile'))
+    return render_template('verify_success.html', student=student)
 
 @app.route('/verify', methods=['GET', 'POST'])
 @student_required
@@ -1254,6 +1253,33 @@ def admin_location_delete(location_id):
 @admin_required
 def admin_student_action(student_id, action):
     student = db.session.get(Student, student_id) or abort(404)
+    if action == 'delete':
+        username = student.username
+        listings = Listing.query.filter_by(seller_id=student.id).all()
+        conversations = Conversation.query.filter((Conversation.buyer_id == student.id) | (Conversation.seller_id == student.id)).all()
+        for conversation in conversations:
+            db.session.delete(conversation)
+        db.session.flush()
+        for listing in listings:
+            Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+            Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+            Notification.query.filter_by(student_id=listing.seller_id).delete(synchronize_session=False)
+            for filename in (listing.image_names or '').split('|'):
+                if filename:
+                    try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
+                    except Exception: pass
+            db.session.delete(listing)
+        Bookmark.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+        Payment.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+        Notification.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+        Message.query.filter_by(sender_id=student.id).delete(synchronize_session=False)
+        if student.profile_picture:
+            try: (PROFILE_UPLOADS / student.profile_picture).unlink(missing_ok=True)
+            except Exception: pass
+        db.session.delete(student)
+        db.session.commit()
+        flash(f'{username} account and all associated listings, messages, favourites and notifications were permanently deleted.', 'success')
+        return redirect(url_for('admin_dashboard'))
     if action not in {'suspend', 'restore'}: abort(404)
     previous = student.status
     student.status = 'approved' if action == 'restore' else 'suspended'
@@ -1262,7 +1288,7 @@ def admin_student_action(student_id, action):
         send_notice(student, 'Account suspended', 'An administrator has suspended your CampusLoop account. Posting and account access are disabled. Contact support if you believe this is an error.', security=True)
     elif action == 'restore' and previous != 'approved':
         send_notice(student, 'Account access restored', 'An administrator has restored access to your CampusLoop account. If you did not expect this change, contact support.', security=True)
-    flash(f'{student.username} status updated to {student.status}.', 'success')
+    flash(f'{student.username} status updated.', 'success')
     return redirect(url_for('admin_dashboard'))
 
 @app.route('/admin/listing/<int:listing_id>/<action>', methods=['POST'])
