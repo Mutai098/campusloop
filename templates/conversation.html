@@ -21,10 +21,19 @@
 
     <div class="message-thread" id="messageThread">
       {% for m in conversation.messages %}
-        <div class="message-bubble {{ 'mine' if m.sender_id == current_id else 'theirs' }}" data-message-id="{{ m.id }}">
-          <small>{{ 'You' if m.sender_id == current_id else '@' ~ m.sender.username }}</small>
-          <p>{{ m.body }}</p>
-          <time>{{ m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else '' }}</time>
+        <div class="message-row {{ 'mine' if m.sender_id == current_id else 'theirs' }}" data-message-id="{{ m.id }}">
+          {% if m.sender_id != current_id %}
+            <div class="message-avatar" aria-hidden="true">
+              {% if m.sender.profile_picture %}
+                <img src="{{ url_for('profile_image', filename=m.sender.profile_picture) }}" alt="">
+              {% else %}
+                {{ m.sender.full_name[:1]|upper }}
+              {% endif %}
+            </div>
+          {% endif %}
+          <div class="message-bubble {{ 'mine' if m.sender_id == current_id else 'theirs' }}">
+            <p>{{ m.body }}</p>
+          </div>
         </div>
       {% else %}
         <p class="muted">No messages yet.</p>
@@ -36,10 +45,27 @@
 
     <form method="post" class="message-compose no-page-loader">
       <div class="message-compose-box">
-        <textarea id="messageBox" name="body" rows="3" required placeholder="Write a message..." aria-label="Write a message"></textarea>
-        <button class="message-send-button" type="submit" aria-label="Send message" title="Send message">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.2 21 3l-5.7 18-4.1-7.1z"></path><path d="m3 11.2 8.2 2.7"></path></svg>
+        <button class="compose-icon compose-camera" type="button" aria-label="Camera" title="Camera">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3A1.5 1.5 0 0 1 21.5 9v9A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5Z"></path><circle cx="12" cy="13.5" r="3.5"></circle></svg>
         </button>
+        <textarea id="messageBox" name="body" rows="1" required placeholder="Message..." aria-label="Write a message"></textarea>
+        <div class="compose-actions" id="composeActions">
+          <button class="compose-icon compose-mic" type="button" aria-label="Voice message" title="Voice message">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"></path></svg>
+          </button>
+          <button class="compose-icon compose-image" type="button" aria-label="Photo" title="Photo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m5 17 4.5-4.5 3.5 3 2.5-2.5L20 17"></path></svg>
+          </button>
+          <button class="compose-icon compose-sticker" type="button" aria-label="Stickers" title="Stickers">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="9" cy="10" r="1"></circle><circle cx="15" cy="10" r="1"></circle><path d="M8 14c1.2 1.5 2.5 2.2 4 2.2 1.5 0 2.8-.7 4-2.2"></path></svg>
+          </button>
+          <button class="compose-icon compose-plus" type="button" aria-label="More options" title="More options">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v8M8 12h8"></path></svg>
+          </button>
+          <button class="message-send-button" id="messageSendButton" type="submit" aria-label="Send message" title="Send message">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.2 21 3l-5.7 18-4.1-7.1z"></path><path d="m3 11.2 8.2 2.7"></path></svg>
+          </button>
+        </div>
       </div>
     </form>
 
@@ -48,8 +74,10 @@
       const thread=document.getElementById('messageThread');
       const box=document.getElementById('messageBox');
       const form=document.querySelector('.message-compose');
-      const sendButton=document.querySelector('.message-send-button');
+      const sendButton=document.getElementById('messageSendButton');
       const typingIndicator=document.getElementById('typingIndicator');
+      const composeActions=document.getElementById('composeActions');
+      const composeBox=document.querySelector('.message-compose-box');
       let last={{ conversation.messages|length }};
       let typingTimer=null;
       const focusId={{ focus_message_id or 'null' }};
@@ -61,18 +89,44 @@
         else{thread.scrollTop=thread.scrollHeight;}
       }
       function renderMessages(messages){
-        thread.querySelectorAll('.message-bubble').forEach(function(el){el.remove();});
+        thread.querySelectorAll('.message-row,.message-bubble').forEach(function(el){el.remove();});
         messages.forEach(function(m){
-          const el=document.createElement('div');
-          el.className='message-bubble '+(m.sender_id==={{ current_id }}?'mine':'theirs');
-          el.dataset.messageId=m.id;
-          el.innerHTML='<small>'+(m.sender_id==={{ current_id }}?'You':'@'+esc(m.sender))+'</small><p>'+esc(m.body)+'</p><time>'+esc(m.time)+'</time>';
-          thread.insertBefore(el,typingIndicator);
+          const row=document.createElement('div');
+          const mine=m.sender_id==={{ current_id }};
+          row.className='message-row '+(mine?'mine':'theirs');
+          row.dataset.messageId=m.id;
+          if(!mine){
+            const avatar=document.createElement('div');
+            avatar.className='message-avatar';
+            if(m.avatar){
+              avatar.innerHTML='<img src="'+esc(m.avatar)+'" alt="">';
+            }else{
+              avatar.textContent=(m.sender_name||m.sender||'?').slice(0,1).toUpperCase();
+            }
+            row.appendChild(avatar);
+          }
+          const bubble=document.createElement('div');
+          bubble.className='message-bubble '+(mine?'mine':'theirs');
+          bubble.innerHTML='<p>'+esc(m.body)+'</p>';
+          row.appendChild(bubble);
+          thread.insertBefore(row,typingIndicator);
         });
       }
       function setTypingVisible(show){
         typingIndicator.classList.toggle('show',!!show);
         typingIndicator.setAttribute('aria-hidden',show?'false':'true');
+      }
+      function updateComposer(){
+        const hasText=!!box.value.trim();
+        if(composeActions) composeActions.classList.toggle('has-text',hasText);
+        box.style.height='auto';
+        box.style.height=Math.min(Math.max(box.scrollHeight,42),120)+'px';
+      }
+      function syncKeyboardPosition(){
+        if(!window.visualViewport) return;
+        const vv=window.visualViewport;
+        const offset=Math.max(0,window.innerHeight-vv.height-vv.offsetTop);
+        document.documentElement.style.setProperty('--keyboard-offset',offset+'px');
       }
       async function tellTyping(isTyping){
         try{
@@ -103,7 +157,7 @@
           setTypingVisible(d.typing);
         }catch(e){}
       }
-      box.addEventListener('input',scheduleTyping);
+      box.addEventListener('input',function(){updateComposer();scheduleTyping();});
       box.addEventListener('blur',function(){if(!box.value.trim())tellTyping(false);});
       form.addEventListener('submit',function(){
         const body=box.value.trim();
@@ -111,14 +165,20 @@
         clearTimeout(typingTimer);
         tellTyping(false);
         const pending=document.createElement('div');
-        pending.className='message-bubble mine pending-message';
-        pending.innerHTML='<small>You</small><p>'+esc(body)+'</p><div class="send-progress" aria-label="Sending message"><span></span><span></span><span></span></div>';
+        pending.className='message-row mine pending-row';
+        pending.innerHTML='<div class="message-bubble mine pending-message"><p>'+esc(body)+'</p><div class="send-progress" aria-label="Sending message"><span></span><span></span><span></span></div></div>';
         thread.insertBefore(pending,typingIndicator);
         setTypingVisible(false);
         thread.scrollTop=thread.scrollHeight;
         box.disabled=true;
         if(sendButton){sendButton.disabled=true;sendButton.classList.add('sending');}
       });
+      if(window.visualViewport){
+        syncKeyboardPosition();
+        window.visualViewport.addEventListener('resize',syncKeyboardPosition);
+        window.visualViewport.addEventListener('scroll',syncKeyboardPosition);
+      }
+      updateComposer();
       focusInitial();
       poll();
       setInterval(poll,800);
