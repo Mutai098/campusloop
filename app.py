@@ -160,7 +160,17 @@ def inject_student_context():
     return {
         'nav_student': student,
         'student_can_post': bool(student and student.status == 'approved' and student.email_verified and student.phone_verified),
-        'inbox_unread_count': Notification.query.filter_by(student_id=session.get('student_id'), is_read=False, kind='message').count() if session.get('student_id') else 0,
+        'inbox_unread_count': (
+            sum(
+                sum(1 for m in c.messages if m.sender_id != session.get('student_id') and m.id > (
+                    (ConversationRead.query.filter_by(conversation_id=c.id, student_id=session.get('student_id')).first().last_read_message_id
+                     if ConversationRead.query.filter_by(conversation_id=c.id, student_id=session.get('student_id')).first() else 0)
+                ))
+                for c in Conversation.query.filter(
+                    (Conversation.buyer_id == session.get('student_id')) | (Conversation.seller_id == session.get('student_id'))
+                ).all()
+            ) if session.get('student_id') else 0
+        ),
         'notification_unread_count': Notification.query.filter_by(student_id=session.get('student_id'), is_read=False).count() if session.get('student_id') else 0,
         'site_contact': SiteSetting.query.first() if 'SiteSetting' in globals() else None,
     }
@@ -258,6 +268,15 @@ class Conversation(db.Model):
     seller = db.relationship('Student', foreign_keys=[seller_id], backref='seller_conversations')
     messages = db.relationship('Message', backref='conversation', cascade='all, delete-orphan', order_by='Message.created_at')
     __table_args__ = (db.UniqueConstraint('listing_id', 'buyer_id', name='uq_conversation_listing_buyer'),)
+
+class ConversationRead(db.Model):
+    __tablename__ = 'conversation_read'
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversation.id'), nullable=False)
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    last_read_message_id = db.Column(db.Integer, nullable=True)
+    updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now(), nullable=False)
+    __table_args__ = (db.UniqueConstraint('conversation_id', 'student_id', name='uq_conversation_read_account'),)
 
 class Message(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -1040,8 +1059,10 @@ def edit_listing(listing_id):
 def permanently_delete_listing(listing):
     conversation_ids = [c.id for c in Conversation.query.filter_by(listing_id=listing.id).all()]
     if conversation_ids:
+        ConversationRead.query.filter(ConversationRead.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
         Message.query.filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
         Conversation.query.filter(Conversation.id.in_(conversation_ids)).delete(synchronize_session=False)
+    ListingView.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
     Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
     Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
     Notification.query.filter(
@@ -1094,11 +1115,20 @@ def mark_listing_available(listing_id):
 @app.route('/inbox')
 @student_required
 def inbox():
+    sid=session['student_id']
     q=request.args.get('q','').strip().lower()
-    conversations = Conversation.query.filter((Conversation.buyer_id == session['student_id']) | (Conversation.seller_id == session['student_id'])).order_by(Conversation.updated_at.desc()).all()
+    conversations = Conversation.query.filter((Conversation.buyer_id == sid) | (Conversation.seller_id == sid)).order_by(Conversation.updated_at.desc()).all()
     if q:
-        conversations=[c for c in conversations if q in c.listing.title.lower() or q in (c.seller if c.buyer_id==session['student_id'] else c.buyer).username.lower() or (c.messages[-1].body.lower() if c.messages else '') .find(q)>=0]
-    return render_template('inbox.html', conversations=conversations, current_id=session['student_id'], q=request.args.get('q',''))
+        conversations=[c for c in conversations if q in c.listing.title.lower() or q in (c.seller if c.buyer_id==sid else c.buyer).username.lower() or (c.messages[-1].body.lower() if c.messages else '').find(q)>=0]
+    for c in conversations:
+        other = c.seller if c.buyer_id == sid else c.buyer
+        read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
+        last_read_id = read_state.last_read_message_id if read_state else 0
+        c.inbox_total_messages = len(c.messages)
+        c.inbox_my_messages = sum(1 for m in c.messages if m.sender_id == sid)
+        c.inbox_other_messages = sum(1 for m in c.messages if m.sender_id == other.id)
+        c.inbox_unread_messages = sum(1 for m in c.messages if m.sender_id != sid and m.id > last_read_id)
+    return render_template('inbox.html', conversations=conversations, current_id=sid, q=request.args.get('q',''))
 
 @app.route('/inbox/<int:conversation_id>', methods=['GET','POST'])
 @student_required
@@ -1112,7 +1142,15 @@ def conversation_view(conversation_id):
         recipient=conversation.seller_id if session['student_id']==conversation.buyer_id else conversation.buyer_id
         db.session.add(Notification(student_id=recipient,title=f'New message from @{db.session.get(Student,session["student_id"]).username}',body=body[:160],kind='message',link=url_for('conversation_view',conversation_id=conversation.id)))
         db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
-    # mark notifications for this conversation as read
+    # Mark this conversation read for this student only. Other unopened conversations retain their own counts.
+    latest_message = Message.query.filter_by(conversation_id=conversation.id).order_by(Message.id.desc()).first()
+    read_state = ConversationRead.query.filter_by(conversation_id=conversation.id, student_id=session['student_id']).first()
+    if not read_state:
+        read_state = ConversationRead(conversation_id=conversation.id, student_id=session['student_id'], last_read_message_id=latest_message.id if latest_message else 0)
+        db.session.add(read_state)
+    else:
+        read_state.last_read_message_id = latest_message.id if latest_message else read_state.last_read_message_id
+    # Keep the existing notification system in sync for the opened conversation.
     for n in Notification.query.filter_by(student_id=session['student_id'],kind='message',is_read=False).all():
         if n.link == url_for('conversation_view',conversation_id=conversation.id): n.is_read=True
     db.session.commit()
@@ -1134,12 +1172,49 @@ def start_message(listing_id):
         db.session.add(Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body)); conversation.updated_at=datetime.utcnow(); db.session.add(Notification(student_id=conversation.seller_id,title=f'New message from @{db.session.get(Student,session["student_id"]).username}',body=body[:160],kind='message',link=url_for('conversation_view',conversation_id=conversation.id)))
     db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
 
+@app.route('/api/inbox-clear-unread', methods=['POST'])
+@student_required
+def inbox_clear_unread():
+    sid = session['student_id']
+    conversations = Conversation.query.filter(
+        (Conversation.buyer_id == sid) | (Conversation.seller_id == sid)
+    ).all()
+    for conversation in conversations:
+        latest_message = Message.query.filter_by(conversation_id=conversation.id).order_by(Message.id.desc()).first()
+        latest_id = latest_message.id if latest_message else 0
+        read_state = ConversationRead.query.filter_by(
+            conversation_id=conversation.id, student_id=sid
+        ).first()
+        if not read_state:
+            db.session.add(ConversationRead(
+                conversation_id=conversation.id,
+                student_id=sid,
+                last_read_message_id=latest_id,
+            ))
+        else:
+            read_state.last_read_message_id = latest_id
+
+    Notification.query.filter_by(
+        student_id=sid, kind='message', is_read=False
+    ).update({'is_read': True}, synchronize_session=False)
+    db.session.commit()
+    return {'ok': True}
+
 @app.route('/api/inbox-state')
 @student_required
 def inbox_state():
-    sid=session['student_id']; count=Notification.query.filter_by(student_id=sid,is_read=False,kind='message').count()
-    unread=Notification.query.filter_by(student_id=sid,is_read=False).count()
-    return {'message_count': count, 'notification_count': unread}
+    sid=session['student_id']
+    conversations = Conversation.query.filter((Conversation.buyer_id == sid) | (Conversation.seller_id == sid)).all()
+    state={}
+    for c in conversations:
+        read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
+        last_read_id = read_state.last_read_message_id if read_state else 0
+        state[str(c.id)] = {
+            'unread': sum(1 for m in c.messages if m.sender_id != sid and m.id > last_read_id),
+            'total': len(c.messages),
+        }
+    unread = sum(item['unread'] for item in state.values())
+    return {'message_count': unread, 'conversations': state}
 
 @app.route('/api/conversation/<int:conversation_id>/state')
 @student_required
@@ -1379,9 +1454,11 @@ def admin_student_action(student_id, action):
         listings = Listing.query.filter_by(seller_id=student.id).all()
         conversations = Conversation.query.filter((Conversation.buyer_id == student.id) | (Conversation.seller_id == student.id)).all()
         for conversation in conversations:
+            ConversationRead.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
             db.session.delete(conversation)
         db.session.flush()
         for listing in listings:
+            ListingView.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
             Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
             Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
             Notification.query.filter_by(student_id=listing.seller_id).delete(synchronize_session=False)

@@ -20,7 +20,7 @@
     {% if session.get('student_id') %}
       <a href="{{ url_for('my_listings') }}">My listings</a>
       <a href="{{ url_for('favorites') }}">My favourites</a>
-      <a class="inbox-nav" href="{{ url_for('inbox') }}">Inbox <span id="inboxBadge" class="nav-badge {% if not inbox_unread_count %}hidden{% endif %}">{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span></a>
+      <a class="inbox-nav" href="{{ url_for('inbox') }}">Inbox <span class="nav-badge inbox-live-badge{% if not inbox_unread_count %} hidden{% endif %}" data-inbox-unread>{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span></a>
       <a href="{{ url_for('profile') }}">My Profile</a>
     {% else %}
       <a href="{{ url_for('login') }}">Sign in</a>
@@ -65,7 +65,7 @@
     <span class="post-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span><span>Post</span>
   </a>
   <a class="mobile-nav-item inbox-mobile-nav{% if request.endpoint in ['inbox', 'conversation'] %} active{% endif %}" href="{{ url_for('inbox') }}">
-    <span class="mobile-nav-icon-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H8l-4 3z"></path><path d="M8 10h8M8 13h5"></path></svg><span id="mobileInboxBadge" class="mobile-nav-badge {% if not inbox_unread_count %}hidden{% endif %}">{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span></span><span>Messages</span>
+    <span class="mobile-nav-icon-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H8l-4 3z"></path><path d="M8 10h8M8 13h5"></path></svg><span class="mobile-nav-badge inbox-live-badge{% if not inbox_unread_count %} hidden{% endif %}" data-inbox-unread>{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span></span><span>Messages</span>
   </a>
   <a class="mobile-nav-item{% if request.endpoint in ['profile', 'notifications', 'contact_us', 'report_problem', 'change_password'] %} active{% endif %}" href="{{ url_for('profile') }}">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20c.7-3.3 2.8-5 6.5-5s5.8 1.7 6.5 5"></path></svg><span>Profile</span>
@@ -164,12 +164,30 @@ document.querySelectorAll('.alert').forEach(function(alert){window.setTimeout(fu
     updateMobileNav();
   }
 
-  const badge=document.getElementById('inboxBadge');
-  const mobileBadge=document.getElementById('mobileInboxBadge');
-  async function poll(){try{const r=await fetch('{{ url_for('inbox_state') }}',{cache:'no-store'});if(!r.ok)return;const d=await r.json();const count=d.message_count||0;[badge,mobileBadge].forEach(function(el){if(!el)return;el.textContent=count>99?'99+':count;el.classList.toggle('hidden',count<1);});}catch(e){}}
-  poll();setInterval(poll,3000);
 })();
 {% endif %}
 </script>
+{% if session.get('student_id') %}
+<script>
+(function(){
+  const badges=document.querySelectorAll('[data-inbox-unread]');
+  if(!badges.length) return;
+  async function refreshInboxBadge(){
+    try{
+      const r=await fetch('{{ url_for('inbox_state') }}',{cache:'no-store'});
+      if(!r.ok) return;
+      const d=await r.json();
+      const count=Number(d.message_count||0);
+      badges.forEach(function(b){
+        b.textContent=count>99?'99+':count;
+        b.classList.toggle('hidden',count<1);
+      });
+    }catch(e){}
+  }
+  refreshInboxBadge();
+  setInterval(refreshInboxBadge,3000);
+})();
+</script>
+{% endif %}
 </body>
 </html>
