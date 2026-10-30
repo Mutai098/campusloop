@@ -110,3 +110,5 @@
   .market-card-price{font-size:.88rem}
   .marketplace-card .product-body{padding:8px 9px 9px}
 }
+
+.hero-logo{width:82px;height:82px;border-radius:22px;background:#14856c;display:grid;place-items:center;box-shadow:0 12px 28px rgba(20,133,108,.18);margin-bottom:4px}.hero-logo svg{width:42px;height:48px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linejoin:round}.admin-mark{display:grid;place-items:center;background:var(--green);color:#fff;border-radius:12px;width:38px;height:38px}.admin-mark svg{width:21px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.admin-brand{display:flex;align-items:center;gap:10px}.admin-brand small{display:block;color:var(--muted);font-size:.68rem;letter-spacing:.08em;margin-top:2px}

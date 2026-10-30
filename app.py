@@ -195,6 +195,8 @@ class Listing(db.Model):
     negotiable = db.Column(db.Boolean, default=False, nullable=False)
     specifications = db.Column(db.Text, nullable=True)
     views = db.Column(db.Integer, default=0, nullable=False)
+    views_30_notified = db.Column(db.Boolean, default=False, nullable=False)
+    views_70_notified = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
     status = db.Column(db.String(30), default='pending')
     seller = db.relationship('Student', backref='listings')
@@ -656,26 +658,33 @@ def change_password():
             student.password_hash=generate_password_hash(new); db.session.commit(); send_notice(student,'Password changed','Your CampusLoop password was changed. If you did not make this change, contact support.',security=True); flash('Password changed successfully.', 'success'); return redirect(url_for('profile'))
     return render_template('change_password.html')
 
+def permanently_delete_listing(listing):
+    """Delete a listing and every dependent record; do not retain it as history."""
+    for conversation in Conversation.query.filter_by(listing_id=listing.id).all():
+        Message.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
+        db.session.delete(conversation)
+    Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+    Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+    for filename in (listing.image_names or '').split('|'):
+        if filename:
+            try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
+            except Exception: pass
+    db.session.delete(listing)
+
 @app.route('/delete-account', methods=['POST'])
 @student_required
 def delete_account():
     student=db.session.get(Student, session['student_id'])
-    listings=Listing.query.filter_by(seller_id=student.id).all()
     conversations=Conversation.query.filter((Conversation.buyer_id==student.id)|(Conversation.seller_id==student.id)).all()
-    for c in conversations: db.session.delete(c)
-    db.session.flush()
-    for listing in listings:
-        Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
-        Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
-        for filename in (listing.image_names or '').split('|'):
-            if filename:
-                try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
-                except Exception: pass
-        db.session.delete(listing)
+    for c in conversations:
+        Message.query.filter_by(conversation_id=c.id).delete(synchronize_session=False)
+        db.session.delete(c)
+    for listing in Listing.query.filter_by(seller_id=student.id).all():
+        permanently_delete_listing(listing)
     Bookmark.query.filter_by(student_id=student.id).delete(synchronize_session=False)
     Notification.query.filter_by(student_id=student.id).delete(synchronize_session=False)
     db.session.delete(student); db.session.commit(); session.clear()
-    flash('Your CampusLoop account and its associated history have been permanently deleted.', 'success')
+    flash('Your CampusLoop account and all associated listings have been permanently deleted.', 'success')
     return redirect(url_for('home'))
 
 @app.route('/report-problem', methods=['GET','POST'])
@@ -762,7 +771,6 @@ def sell():
 
         if app.config['MPESA_BYPASS_STK']:
             payment.status = 'paid'; payment.result_code = 'TEST_BYPASS'; payment.result_description = 'Payment bypassed in local testing mode.'; listing.status = 'pending'; db.session.commit()
-            send_notice(student, 'Listing submitted for admin review', f'Your listing “{listing.title}” was submitted in TEST MODE. The KSh {fee:,} 2% listing fee was bypassed for testing. An administrator will review the listing next.')
             flash(f'Test payment bypassed. Your listing is now pending admin review (2% fee: KSh {fee:,}).', 'success')
             return redirect(url_for('home'))
         if not mpesa_configured():
@@ -871,21 +879,29 @@ def mpesa_callback():
             return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
         payment.listing.status = 'pending'
         db.session.commit()
-        send_notice(
-            payment.student,
-            'Listing fee paid',
-            f'Your KSh {payment.amount:,} listing fee was received (M-PESA receipt {payment.mpesa_receipt or "confirmed"}). Your item “{payment.listing.title}” is now pending administrator review.'
-        )
     else:
         payment.status = 'cancelled' if result_code in {'1032', '1037'} else 'failed'
         payment.listing.status = 'payment_failed'
         db.session.commit()
-        send_notice(
-            payment.student,
-            'Listing payment not completed',
-            f'The KSh {payment.amount:,} M-PESA listing fee for “{payment.listing.title}” was not completed. You can return to the payment page and retry.'
-        )
     return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
+
+def _send_view_milestone_email(listing, milestone):
+    student = listing.seller
+    if not student or not student.email:
+        return False
+    if milestone == 30:
+        subject = 'Your CampusLoop listing reached 30 views 🎉'
+        headline = 'People are noticing your item!'
+        message = f'Your listing “{listing.title}” has now been viewed 30 times on CampusLoop.'
+        tip = 'Keep your listing photos clear and your description up to date to help interested students decide.'
+    else:
+        subject = 'Your CampusLoop listing reached 70 views 🚀'
+        headline = '70 students have checked out your item!'
+        message = f'Your listing “{listing.title}” has now reached 70 views.'
+        tip = 'Your item is getting strong attention. If you are still selling, make sure your phone number and listing details are current.'
+    html = f'''<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#17342b;background:#f8faf8;padding:18px"><div style="background:#14856c;color:#fff;padding:24px;border-radius:18px"><div style="font-size:30px">🔖</div><h2 style="margin:8px 0 0">{headline}</h2></div><div style="background:#fff;padding:24px;border-radius:18px;margin-top:14px"><p>Hello {student.full_name},</p><p>{message}</p><div style="background:#e3f4ed;border-radius:14px;padding:18px;text-align:center"><strong style="font-size:30px;color:#14856c">{milestone} views</strong><div style="margin-top:6px;color:#5f716a">{listing.title}</div></div><p>{tip}</p><p>Thank you for selling on CampusLoop.</p><p>— CampusLoop Team</p></div></div>'''
+    body = f'Hello {student.full_name},\n\n{message}\n\n{milestone} views: {listing.title}\n\n{tip}\n\n— CampusLoop Team'
+    return send_email(student.email, subject, body, html)
 
 @app.route('/listing/<int:listing_id>')
 def listing_detail(listing_id):
@@ -894,7 +910,17 @@ def listing_detail(listing_id):
         abort(404)
     if session.get('student_id') != listing.seller_id and not session.get('is_admin'):
         listing.views = (listing.views or 0) + 1
+        crossed_30 = listing.views >= 30 and not listing.views_30_notified
+        crossed_70 = listing.views >= 70 and not listing.views_70_notified
+        if crossed_30:
+            listing.views_30_notified = True
+        if crossed_70:
+            listing.views_70_notified = True
         db.session.commit()
+        if crossed_30:
+            _send_view_milestone_email(listing, 30)
+        if crossed_70:
+            _send_view_milestone_email(listing, 70)
     favorite = bool(session.get('student_id') and Bookmark.query.filter_by(student_id=session['student_id'], listing_id=listing.id).first())
     category = Category.query.filter_by(name=listing.category).first()
     specs = {}
@@ -968,9 +994,9 @@ def edit_listing(listing_id):
 def delete_listing(listing_id):
     listing=db.session.get(Listing, listing_id) or abort(404)
     if listing.seller_id != session['student_id']: abort(404)
-    if listing.status == 'sold':
-        flash('A sold listing is kept in your history.', 'warning'); return redirect(url_for('my_listings'))
-    listing.status='deleted'; db.session.commit(); flash('Listing removed. Its history has been kept in your account.', 'success')
+    permanently_delete_listing(listing)
+    db.session.commit()
+    flash('Listing permanently deleted from CampusLoop.', 'success')
     return redirect(url_for('my_listings'))
 
 @app.route('/listing/<int:listing_id>/sold', methods=['POST'])
@@ -1192,6 +1218,12 @@ def admin_student_action(student_id, action):
 @admin_required
 def admin_listing_action(listing_id, action):
     listing = db.session.get(Listing, listing_id) or abort(404)
+    if action == 'delete':
+        title = listing.title
+        permanently_delete_listing(listing)
+        db.session.commit()
+        flash(f'Listing “{title}” was permanently deleted.', 'success')
+        return redirect(url_for('admin_dashboard'))
     if action not in {'approve', 'reject'}: abort(404)
     if action == 'approve':
         if listing.status != 'pending' or not listing.payment or listing.payment.status != 'paid':
@@ -1246,6 +1278,8 @@ with app.app_context():
         ensure_column('listing','negotiable','BOOLEAN DEFAULT FALSE')
         ensure_column('listing','specifications','TEXT')
         ensure_column('listing','views','INTEGER DEFAULT 0')
+        ensure_column('listing','views_30_notified','BOOLEAN DEFAULT FALSE')
+        ensure_column('listing','views_70_notified','BOOLEAN DEFAULT FALSE')
         ensure_column('listing','created_at','TIMESTAMP DEFAULT CURRENT_TIMESTAMP')
 
     Student.query.filter(Student.status == 'pending').update({'status': 'approved'}, synchronize_session=False)
