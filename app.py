@@ -678,7 +678,15 @@ def profile():
                     sent = send_email(student.email, 'Verify your CampusLoop email address', f'Hello {student.full_name},\n\nClick the link below to verify your CampusLoop email address. The link expires in 30 minutes:\n\n{verify_link}\n\nCampusLoop Team')
                     flash('Verification email sent. Check your inbox and click the verification link.' if sent else 'Email saved, but the verification email could not be sent. Check your Brevo settings.', 'success' if sent else 'danger')
                 else:
-                    student.phone = value; student.phone_verified = request.form.get('demo_verify') == 'yes'; db.session.commit(); flash('Phone verification completed for this environment.' if student.phone_verified else 'Phone number saved.', 'success')
+                    student.phone = value
+                    student.phone_verified = request.form.get('demo_verify') == 'yes'
+                    db.session.commit()
+                    if student.phone_verified:
+                        flash('Phone number verified successfully. You can now continue posting your item.', 'success')
+                        if request.form.get('next') == 'sell':
+                            return redirect(url_for('sell'))
+                    else:
+                        flash('Phone number saved.', 'success')
         elif action == 'profile_picture':
             try:
                 name = save_upload(request.files.get('profile_picture'), PROFILE_UPLOADS)
@@ -774,7 +782,7 @@ def sell():
     student = db.session.get(Student, session['student_id'])
     if not (student.email_verified and student.phone_verified):
         flash('Before posting an item, verify your phone number. Your email is already verified.', 'warning')
-        return redirect(url_for('profile', required=1))
+        return redirect(url_for('profile', required=1, next='sell'))
     categories = Category.query.filter_by(active=True).order_by(Category.name).all()
     locations = Location.query.filter_by(active=True).order_by(Location.name).all()
     if request.method == 'POST':

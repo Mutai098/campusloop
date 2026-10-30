@@ -29,6 +29,8 @@
   </nav>
 </header>
 
+<div class="page-loading-overlay" id="pageLoadingOverlay" aria-hidden="true"><div class="page-loading-card"><span class="page-loading-spinner" aria-hidden="true"></span><span>Loading CampusLoop…</span></div></div>
+
 <main class="wrap">
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% for category,message in messages %}<div class="alert {{ category }}">{{ message }}</div>{% endfor %}
@@ -86,6 +88,41 @@
 
 <script>
 document.querySelectorAll('.alert').forEach(function(alert){window.setTimeout(function(){alert.classList.add('alert-hide');window.setTimeout(function(){alert.remove();},350);},3000);});
+(function(){
+  const overlay=document.getElementById('pageLoadingOverlay');
+  if(!overlay) return;
+  let timer=null;
+  function showLoader(){
+    if(timer) window.clearTimeout(timer);
+    overlay.classList.add('show');
+    overlay.setAttribute('aria-hidden','false');
+  }
+  function hideLoader(){
+    if(timer) window.clearTimeout(timer);
+    overlay.classList.remove('show');
+    overlay.setAttribute('aria-hidden','true');
+  }
+  window.addEventListener('pageshow',hideLoader);
+  document.addEventListener('click',function(e){
+    const link=e.target.closest('a');
+    if(!link) return;
+    const href=link.getAttribute('href')||'';
+    if(!href || href.startsWith('#') || href.startsWith('javascript:') || link.target==='_blank' || link.hasAttribute('download') || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    try{
+      const url=new URL(link.href,window.location.href);
+      if(url.origin!==window.location.origin) return;
+    }catch(err){return;}
+    showLoader();
+    timer=window.setTimeout(hideLoader,5000);
+  });
+  document.addEventListener('submit',function(e){
+    const form=e.target;
+    if(form && form.tagName==='FORM'){
+      showLoader();
+      timer=window.setTimeout(hideLoader,8000);
+    }
+  });
+})();
 {% if session.get('student_id') %}
 (function(){
   const mobileNav=document.querySelector('.mobile-bottom-nav');

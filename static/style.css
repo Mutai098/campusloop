@@ -145,3 +145,14 @@
 .marketplace-media{position:relative}
 .marketplace-media>.new-badge{position:absolute;left:10px;top:10px;z-index:3;margin:0;box-shadow:0 3px 10px rgba(17,75,61,.12)}
 @media(max-width:700px){.marketplace-media>.new-badge{left:8px;top:8px;padding:4px 7px;font-size:9px}}
+
+/* Smooth page loading / navigation feedback */
+.page-loading-overlay{position:fixed;inset:0;background:rgba(248,251,249,.78);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:grid;place-items:center;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .18s ease,visibility .18s ease;z-index:5000}
+.page-loading-overlay.show{opacity:1;visibility:visible;pointer-events:auto}
+.page-loading-card{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 16px 45px #123d3118;color:var(--ink);font-weight:800}
+.page-loading-spinner{width:22px;height:22px;border:3px solid #d9eee7;border-top-color:var(--green);border-radius:50%;animation:campusloopSpin .72s linear infinite}
+@keyframes campusloopSpin{to{transform:rotate(360deg)}}
+.phone-verification-focus-note{display:flex;flex-direction:column;gap:4px;margin:16px 0 4px;padding:14px 16px;border-radius:14px;background:var(--mint);border:1px solid #cce7dc;color:var(--ink);line-height:1.5}
+.phone-verification-focus-note span{color:var(--muted);font-size:.86rem}
+#phone-verification-section{scroll-margin-top:90px}
+@media(max-width:540px){.page-loading-card{padding:11px 14px;font-size:.88rem}.phone-verification-focus-note{font-size:.9rem}}
