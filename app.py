@@ -14,7 +14,7 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from markupsafe import escape
 import re
 from datetime import datetime, timedelta
-from sqlalchemy import inspect
+from sqlalchemy import inspect, UniqueConstraint
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / '.env')
@@ -210,6 +210,14 @@ class Listing(db.Model):
     new_until = db.Column(db.DateTime, nullable=True)
     status = db.Column(db.String(30), default='pending')
     seller = db.relationship('Student', backref='listings')
+
+class ListingView(db.Model):
+    __tablename__ = 'listing_view'
+    id = db.Column(db.Integer, primary_key=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey('listing.id'), nullable=False)
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    viewed_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    __table_args__ = (UniqueConstraint('listing_id', 'student_id', name='uq_listing_view_account'),)
 
 class Payment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -950,9 +958,14 @@ def listing_detail(listing_id):
     # listings, including sold/rejected items, without exposing those items publicly.
     if listing.status != 'approved' and student_id != listing.seller_id and not is_admin:
         abort(404)
-    if student_id != listing.seller_id and not is_admin and listing.status == 'approved':
-        listing.views = (listing.views or 0) + 1
-        db.session.commit()
+    if student_id and student_id != listing.seller_id and not is_admin and listing.status == 'approved':
+        # A view is counted once per student account for each listing. Returning to
+        # the same product later with the same account does not increase the count.
+        existing_view = ListingView.query.filter_by(listing_id=listing.id, student_id=student_id).first()
+        if existing_view is None:
+            db.session.add(ListingView(listing_id=listing.id, student_id=student_id))
+            listing.views = (listing.views or 0) + 1
+            db.session.commit()
     favorite = bool(student_id and listing.status == 'approved' and Bookmark.query.filter_by(student_id=student_id, listing_id=listing.id).first())
     category = Category.query.filter_by(name=listing.category).first()
     specs = {}
