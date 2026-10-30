@@ -56,94 +56,6 @@ app.config['MPESA_BYPASS_STK'] = os.getenv('MPESA_BYPASS_STK', 'false').lower() 
 db = SQLAlchemy(app)
 ALLOWED = {'jpg', 'jpeg', 'png', 'webp'}
 
-DEFAULT_LOCATIONS = ['Kirima', 'G-town', 'Jilad', 'Sunrise', 'Tonnes', 'Runda', 'Kihuri', 'Castel']
-DEFAULT_CATEGORY_SPECS = {
-    'Books & notes': [
-        {'name':'Course / Unit','type':'text','required':True},
-        {'name':'Author','type':'text','required':False},
-        {'name':'Edition','type':'text','required':False},
-    ],
-    'Electronics': [
-        {'name':'Brand','type':'text','required':True},
-        {'name':'Model','type':'text','required':False},
-        {'name':'Storage / Capacity','type':'text','required':False},
-        {'name':'Warranty','type':'text','required':False},
-    ],
-    'Clothing & shoes': [
-        {'name':'Brand','type':'text','required':False},
-        {'name':'Size','type':'text','required':True},
-        {'name':'Gender','type':'text','required':False},
-        {'name':'Material','type':'text','required':False},
-    ],
-    'Room essentials': [
-        {'name':'Material','type':'text','required':False},
-        {'name':'Dimensions','type':'text','required':False},
-        {'name':'Colour','type':'text','required':False},
-    ],
-    'Sports & hobbies': [
-        {'name':'Brand','type':'text','required':False},
-        {'name':'Type','type':'text','required':True},
-        {'name':'Size','type':'text','required':False},
-        {'name':'Accessories included','type':'text','required':False},
-    ],
-    'Other': [
-        {'name':'Brand / Make','type':'text','required':False},
-        {'name':'Size / Dimensions','type':'text','required':False},
-        {'name':'Colour','type':'text','required':False},
-    ],
-}
-DEFAULT_BUYING_TIPS = {
-    'Books & notes': ['Check the edition and unit/course before buying.', 'Flip through pages to confirm there are no missing or heavily damaged pages.', 'Do not send money before inspecting the item.'],
-    'Electronics': ['Test the device, charger, ports and major functions before paying.', 'Check the serial/IMEI where applicable and confirm accessories included.', 'Meet in a safe public place and do not send money before inspection.'],
-    'Clothing & shoes': ['Confirm the size and inspect for stains, tears, worn soles or broken zips.', 'Try on or compare measurements where practical.', 'Do not send money before inspecting the item.'],
-    'Room essentials': ['Check dimensions and access routes before arranging collection.', 'Inspect stability, material, scratches and any damage.', 'Agree delivery/installation costs and do not send money before inspection.'],
-    'Sports & hobbies': ['Inspect wear, cracks and moving/safety parts before use.', 'Test the item where practical and confirm all included accessories.', 'Do not send money before inspecting the item.'],
-    'Other': ['Inspect the item carefully and confirm that the description matches what you receive.', 'Ask about defects, missing parts and any extra costs.', 'Meet safely and do not send money before inspection.'],
-}
-
-def parse_spec_schema(raw):
-    if not raw:
-        return []
-    try:
-        data = json.loads(raw) if isinstance(raw, str) else raw
-        if isinstance(data, list):
-            return [x for x in data if isinstance(x, dict) and x.get('name')]
-    except Exception:
-        pass
-    return []
-
-def specs_json(values):
-    return json.dumps(values or [], ensure_ascii=False)
-
-def category_specs(category):
-    return parse_spec_schema(category.specifications) or DEFAULT_CATEGORY_SPECS.get(category.name, DEFAULT_CATEGORY_SPECS['Other'])
-
-def category_tips(category):
-    try:
-        tips = json.loads(category.buying_tips or '[]')
-        if isinstance(tips, list) and tips:
-            return tips
-    except Exception:
-        pass
-    return DEFAULT_BUYING_TIPS.get(category.name, DEFAULT_BUYING_TIPS['Other'])
-
-def parse_specs_form(category):
-    values = {}
-    for field in category_specs(category):
-        key = field['name']
-        value = request.form.get('spec_' + re.sub(r'[^a-z0-9]+', '_', key.lower()).strip('_'), '').strip()
-        if value:
-            values[key] = value
-    return values
-
-def spec_input_key(name):
-    return re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')
-
-
-@app.context_processor
-def inject_market_helpers():
-    return {'category_specs': category_specs, 'category_tips': category_tips, 'spec_input_key': spec_input_key}
-
 @app.context_processor
 def inject_student_context():
     """Expose the signed-in student's verification state to public templates."""
@@ -173,13 +85,6 @@ class Category(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(80), unique=True, nullable=False)
     active = db.Column(db.Boolean, default=True, nullable=False)
-    specifications = db.Column(db.Text, nullable=True)
-    buying_tips = db.Column(db.Text, nullable=True)
-
-class Location(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(80), unique=True, nullable=False)
-    active = db.Column(db.Boolean, default=True, nullable=False)
 
 class Listing(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -189,13 +94,6 @@ class Listing(db.Model):
     price = db.Column(db.Float, nullable=False)
     image_names = db.Column(db.Text, nullable=False)
     seller_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
-    location_id = db.Column(db.Integer, nullable=True)
-    location = db.relationship('Location', foreign_keys=[location_id])
-    condition = db.Column(db.String(80), nullable=True)
-    negotiable = db.Column(db.Boolean, default=False, nullable=False)
-    specifications = db.Column(db.Text, nullable=True)
-    views = db.Column(db.Integer, default=0, nullable=False)
-    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
     status = db.Column(db.String(30), default='pending')
     seller = db.relationship('Student', backref='listings')
 
@@ -722,63 +620,81 @@ def sell():
         flash('Before posting an item, verify your phone number. Your email is already verified.', 'warning')
         return redirect(url_for('profile', required=1))
     categories = Category.query.filter_by(active=True).order_by(Category.name).all()
-    locations = Location.query.filter_by(active=True).order_by(Location.name).all()
     if request.method == 'POST':
         title = request.form.get('title', '').strip()
         description = request.form.get('description', '').strip()
-        category_name = request.form.get('category', '').strip()
-        location_id = request.form.get('location_id', type=int)
-        condition = request.form.get('condition', '').strip()
-        negotiable = request.form.get('negotiable') == 'yes'
-        try: price = float(request.form.get('price', '0'))
-        except ValueError: price = 0
-        category = Category.query.filter_by(name=category_name, active=True).first()
-        location = db.session.get(Location, location_id) if location_id else None
+        category = request.form.get('category', '').strip()
+        try:
+            price = float(request.form.get('price', '0'))
+        except ValueError:
+            price = 0
         files = [f for f in request.files.getlist('photos') if f and f.filename]
-        required_specs = category_specs(category) if category else []
-        spec_values = parse_specs_form(category) if category else {}
-        missing_specs = [x['name'] for x in required_specs if x.get('required') and not spec_values.get(x['name'])]
-        if not title or not description or not category or not location or not condition or price <= 0 or not files:
-            flash('Complete the title, category, location, condition, price, description and at least one photo.', 'danger')
-            return render_template('sell.html', categories=categories, locations=locations, selected_category=category_name)
-        if missing_specs:
-            flash('Please complete: ' + ', '.join(missing_specs), 'danger')
-            return render_template('sell.html', categories=categories, locations=locations, selected_category=category_name)
+        if not title or not description or not category or price <= 0 or not files:
+            flash('Add the item details, a valid price, and at least one photo.', 'danger')
+            return render_template('sell.html', categories=categories)
+        if category not in {c.name for c in categories}:
+            flash('Please choose a current category.', 'danger')
+            return render_template('sell.html', categories=categories)
         if len(files) > 6:
             flash('You can upload up to six photos per listing.', 'danger')
-            return render_template('sell.html', categories=categories, locations=locations, selected_category=category_name)
+            return render_template('sell.html', categories=categories)
         try:
             phone = normalize_mpesa_phone(student.phone)
             names = [save_upload(f, PRODUCT_UPLOADS) for f in files]
         except ValueError as e:
             flash(str(e), 'danger')
-            return render_template('sell.html', categories=categories, locations=locations, selected_category=category_name)
+            return render_template('sell.html', categories=categories)
 
         fee = listing_fee(price)
-        listing = Listing(title=title, description=description, category=category.name, price=price, image_names='|'.join(names), seller_id=student.id, status='payment_pending', location_id=location.id, condition=condition, negotiable=negotiable, specifications=specs_json(spec_values), views=0)
-        db.session.add(listing); db.session.flush()
-        payment = Payment(listing_id=listing.id, student_id=student.id, amount=fee, phone=phone, status='initiated')
-        db.session.add(payment); db.session.commit()
+        listing = Listing(
+            title=title, description=description, category=category, price=price,
+            image_names='|'.join(names), seller_id=student.id, status='payment_pending'
+        )
+        db.session.add(listing)
+        db.session.flush()
+        payment = Payment(
+            listing_id=listing.id, student_id=student.id, amount=fee, phone=phone, status='initiated'
+        )
+        db.session.add(payment)
+        db.session.commit()
 
+        # TEST MODE: bypass Daraja STK Push while preserving the real workflow.
+        # The listing is marked as paid and moved to admin review, exactly as it would
+        # be after a successful callback. Disable this before real/sandbox payment tests.
         if app.config['MPESA_BYPASS_STK']:
-            payment.status = 'paid'; payment.result_code = 'TEST_BYPASS'; payment.result_description = 'Payment bypassed in local testing mode.'; listing.status = 'pending'; db.session.commit()
-            send_notice(student, 'Listing submitted for admin review', f'Your listing “{listing.title}” was submitted in TEST MODE. The KSh {fee:,} 2% listing fee was bypassed for testing. An administrator will review the listing next.')
+            payment.status = 'paid'
+            payment.result_code = 'TEST_BYPASS'
+            payment.result_description = 'Payment bypassed in local testing mode.'
+            listing.status = 'pending'
+            db.session.commit()
+            send_notice(
+                student,
+                'Listing submitted for admin review',
+                f'Your listing “{listing.title}” was submitted in TEST MODE. The KSh {fee:,} 2% listing fee was bypassed for testing. An administrator will review the listing next.'
+            )
             flash(f'Test payment bypassed. Your listing is now pending admin review (2% fee: KSh {fee:,}).', 'success')
             return redirect(url_for('home'))
+
         if not mpesa_configured():
-            payment.status = 'failed'; payment.result_description = 'M-PESA is not configured.'; db.session.commit()
-            flash('Your listing was saved but payment could not start because M-PESA is not configured. Add the Daraja settings, then retry the payment.', 'danger')
+            payment.status = 'failed'
+            payment.result_description = 'M-PESA is not configured.'
+            db.session.commit()
+            flash('Your listing was saved but payment could not start because M-PESA is not configured. Add the Daraja settings to .env, then retry the payment.', 'danger')
             return redirect(url_for('payment_page', payment_id=payment.id))
+
         try:
             initiate_stk_push(payment)
         except Exception as exc:
             app.logger.exception('M-PESA STK Push failed for payment %s', payment.id)
-            payment.status = 'failed'; payment.result_description = str(exc)[:255]; db.session.commit()
+            payment.status = 'failed'
+            payment.result_description = str(exc)[:255]
+            db.session.commit()
             flash('We could not start the M-PESA STK Push. Check the phone number and Daraja configuration, then retry.', 'danger')
             return redirect(url_for('payment_page', payment_id=payment.id))
+
         flash(f'M-PESA payment prompt sent to {phone}. Approve KSh {fee:,} on your phone to submit the listing for admin review.', 'success')
         return redirect(url_for('payment_page', payment_id=payment.id))
-    return render_template('sell.html', categories=categories, locations=locations)
+    return render_template('sell.html', categories=categories)
 
 @app.route('/payment/<int:payment_id>')
 @student_required
@@ -892,16 +808,8 @@ def listing_detail(listing_id):
     listing = db.session.get(Listing, listing_id) or abort(404)
     if listing.status != 'approved' and session.get('student_id') != listing.seller_id and not session.get('is_admin'):
         abort(404)
-    if session.get('student_id') != listing.seller_id and not session.get('is_admin'):
-        listing.views = (listing.views or 0) + 1
-        db.session.commit()
     favorite = bool(session.get('student_id') and Bookmark.query.filter_by(student_id=session['student_id'], listing_id=listing.id).first())
-    category = Category.query.filter_by(name=listing.category).first()
-    specs = {}
-    try: specs = json.loads(listing.specifications or '{}')
-    except Exception: specs = {}
-    tips = category_tips(category) if category else DEFAULT_BUYING_TIPS['Other']
-    return render_template('listing_detail.html', listing=listing, favorite=favorite, specs=specs, buying_tips=tips)
+    return render_template('listing_detail.html', listing=listing, favorite=favorite)
 
 @app.route('/favorites')
 @student_required
@@ -938,30 +846,22 @@ def edit_listing(listing_id):
     if listing.status not in {'payment_pending', 'payment_failed', 'pending'}:
         flash('Only listings waiting for payment or admin review can be edited.', 'warning'); return redirect(url_for('my_listings'))
     categories = Category.query.filter_by(active=True).order_by(Category.name).all()
-    locations = Location.query.filter_by(active=True).order_by(Location.name).all()
-    category = Category.query.filter_by(name=listing.category).first()
     if request.method == 'POST':
-        title=request.form.get('title','').strip(); description=request.form.get('description','').strip(); category_name=request.form.get('category','').strip()
-        location=db.session.get(Location, request.form.get('location_id', type=int)); condition=request.form.get('condition','').strip(); negotiable=request.form.get('negotiable')=='yes'
-        category=Category.query.filter_by(name=category_name, active=True).first()
-        if not title or not description or not category or not location or not condition:
-            flash('Title, category, location, condition and description are required.', 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories, locations=locations, category=category)
-        spec_values=parse_specs_form(category); missing=[x['name'] for x in category_specs(category) if x.get('required') and not spec_values.get(x['name'])]
-        if missing:
-            flash('Please complete: '+', '.join(missing), 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories, locations=locations, category=category)
-        listing.title=title; listing.description=description; listing.category=category.name; listing.location_id=location.id; listing.condition=condition; listing.negotiable=negotiable; listing.specifications=specs_json(spec_values)
+        title=request.form.get('title','').strip(); description=request.form.get('description','').strip(); category=request.form.get('category','').strip()
+        if not title or not description or not category:
+            flash('Title, category and description are required.', 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories)
+        if category not in {c.name for c in categories}:
+            flash('Please choose a current category.', 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories)
+        listing.title=title; listing.description=description; listing.category=category
         files=[f for f in request.files.getlist('photos') if f and f.filename]
         if files:
             if len(files)>6:
-                flash('You can upload up to six photos.', 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories, locations=locations, category=category)
+                flash('You can upload up to six photos.', 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories)
             try: listing.image_names='|'.join(save_upload(f, PRODUCT_UPLOADS) for f in files)
             except ValueError as e:
-                flash(str(e),'danger'); return render_template('edit_listing.html', listing=listing, categories=categories, locations=locations, category=category)
+                flash(str(e),'danger'); return render_template('edit_listing.html', listing=listing, categories=categories)
         db.session.commit(); flash('Listing updated successfully.', 'success'); return redirect(url_for('my_listings'))
-    existing_specs={}
-    try: existing_specs=json.loads(listing.specifications or '{}')
-    except Exception: existing_specs={}
-    return render_template('edit_listing.html', listing=listing, categories=categories, locations=locations, category=category, existing_specs=existing_specs)
+    return render_template('edit_listing.html', listing=listing, categories=categories)
 
 @app.route('/listing/<int:listing_id>/delete', methods=['POST'])
 @student_required
@@ -1097,29 +997,13 @@ def admin_dashboard():
 @admin_required
 def admin_categories():
     if request.method == 'POST':
-        action=request.form.get('action','add')
-        name=request.form.get('name','').strip()
-        if action == 'add':
-            if not name or len(name)>80: flash('Enter a category name of 1–80 characters.', 'danger')
-            elif Category.query.filter(db.func.lower(Category.name)==name.lower()).first(): flash('That category already exists.', 'warning')
-            else:
-                specs=[]
-                for line in request.form.get('specifications','').splitlines():
-                    parts=[x.strip() for x in line.split('|')]
-                    if parts and parts[0]: specs.append({'name':parts[0], 'type':parts[1] if len(parts)>1 and parts[1] in {'text','number','textarea'} else 'text', 'required':len(parts)>2 and parts[2].lower() in {'yes','true','required'}})
-                tips=[x.strip() for x in request.form.get('buying_tips','').splitlines() if x.strip()]
-                db.session.add(Category(name=name, specifications=specs_json(specs), buying_tips=json.dumps(tips, ensure_ascii=False))); db.session.commit(); flash('Category added.', 'success')
-        elif action == 'edit':
-            category=db.session.get(Category, request.form.get('category_id', type=int)) or abort(404)
-            if not name or len(name)>80: flash('Enter a category name of 1–80 characters.', 'danger')
-            elif Category.query.filter(db.func.lower(Category.name)==name.lower(), Category.id!=category.id).first(): flash('That category name already exists.', 'warning')
-            else:
-                specs=[]
-                for line in request.form.get('specifications','').splitlines():
-                    parts=[x.strip() for x in line.split('|')]
-                    if parts and parts[0]: specs.append({'name':parts[0], 'type':parts[1] if len(parts)>1 and parts[1] in {'text','number','textarea'} else 'text', 'required':len(parts)>2 and parts[2].lower() in {'yes','true','required'}})
-                tips=[x.strip() for x in request.form.get('buying_tips','').splitlines() if x.strip()]
-                category.name=name; category.specifications=specs_json(specs); category.buying_tips=json.dumps(tips, ensure_ascii=False); db.session.commit(); flash('Category updated.', 'success')
+        name = request.form.get('name', '').strip()
+        if not name or len(name) > 80:
+            flash('Enter a category name of 1–80 characters.', 'danger')
+        elif Category.query.filter(db.func.lower(Category.name) == name.lower()).first():
+            flash('That category already exists.', 'warning')
+        else:
+            db.session.add(Category(name=name)); db.session.commit(); flash('Category added. It is now available on the public marketplace and listing form.', 'success')
         return redirect(url_for('admin_categories'))
     return render_template('admin_categories.html', categories=Category.query.order_by(Category.name).all())
 
@@ -1130,48 +1014,6 @@ def admin_category_toggle(category_id):
     category.active = not category.active; db.session.commit()
     flash(f'Category {category.name} is now {"visible" if category.active else "hidden"} to students.', 'success')
     return redirect(url_for('admin_categories'))
-
-@app.route('/admin/category/<int:category_id>/delete', methods=['POST'])
-@admin_required
-def admin_category_delete(category_id):
-    category=db.session.get(Category, category_id) or abort(404)
-    if Listing.query.filter_by(category=category.name).first():
-        category.active=False; db.session.commit(); flash('This category is already used by listings, so it was hidden instead of deleted to preserve history.', 'warning')
-    else:
-        db.session.delete(category); db.session.commit(); flash('Category deleted.', 'success')
-    return redirect(url_for('admin_categories'))
-
-@app.route('/admin/locations', methods=['GET', 'POST'])
-@admin_required
-def admin_locations():
-    if request.method == 'POST':
-        action=request.form.get('action','add'); name=request.form.get('name','').strip()
-        if action=='add':
-            if not name or len(name)>80: flash('Enter a location name of 1–80 characters.', 'danger')
-            elif Location.query.filter(db.func.lower(Location.name)==name.lower()).first(): flash('That location already exists.', 'warning')
-            else: db.session.add(Location(name=name)); db.session.commit(); flash('Location added.', 'success')
-        elif action=='edit':
-            location=db.session.get(Location, request.form.get('location_id', type=int)) or abort(404)
-            if not name or len(name)>80: flash('Enter a location name of 1–80 characters.', 'danger')
-            elif Location.query.filter(db.func.lower(Location.name)==name.lower(), Location.id!=location.id).first(): flash('That location already exists.', 'warning')
-            else: location.name=name; db.session.commit(); flash('Location updated.', 'success')
-        return redirect(url_for('admin_locations'))
-    return render_template('admin_locations.html', locations=Location.query.order_by(Location.name).all())
-
-@app.route('/admin/location/<int:location_id>/toggle', methods=['POST'])
-@admin_required
-def admin_location_toggle(location_id):
-    location=db.session.get(Location, location_id) or abort(404); location.active=not location.active; db.session.commit(); flash(f'Location {location.name} is now {"visible" if location.active else "hidden"}.', 'success'); return redirect(url_for('admin_locations'))
-
-@app.route('/admin/location/<int:location_id>/delete', methods=['POST'])
-@admin_required
-def admin_location_delete(location_id):
-    location=db.session.get(Location, location_id) or abort(404)
-    if Listing.query.filter_by(location_id=location.id).first():
-        location.active=False; db.session.commit(); flash('This location is already used by listings, so it was hidden instead of deleted to preserve history.', 'warning')
-    else:
-        db.session.delete(location); db.session.commit(); flash('Location deleted.', 'success')
-    return redirect(url_for('admin_locations'))
 
 @app.route('/admin/student/<int:student_id>/<action>', methods=['POST'])
 @admin_required
@@ -1223,46 +1065,23 @@ def too_large(_):
     return redirect(request.referrer or url_for('home'))
 
 with app.app_context():
-    # Safe startup initialization: create missing tables and add only missing columns.
-    # Never drop, reset or replace production data.
+    # Safe startup initialization: create missing tables, but never drop or reset data.
+    # Production uses DATABASE_URL (PostgreSQL on Render). SQLite is only a local fallback.
     db.create_all()
     inspector = inspect(db.engine)
     tables = set(inspector.get_table_names())
-
-    def ensure_column(table, column, ddl):
-        cols={c['name'] for c in inspect(db.engine).get_columns(table)} if table in inspect(db.engine).get_table_names() else set()
-        if column not in cols:
-            with db.engine.begin() as conn:
-                conn.execute(db.text(f'ALTER TABLE {table} ADD COLUMN {column} {ddl}'))
-
     if 'student' in tables:
-        ensure_column('student','profile_picture','VARCHAR(255)')
-    if 'category' in tables:
-        ensure_column('category','specifications','TEXT')
-        ensure_column('category','buying_tips','TEXT')
-    if 'listing' in tables:
-        ensure_column('listing','location_id','INTEGER')
-        ensure_column('listing','condition','VARCHAR(80)')
-        ensure_column('listing','negotiable','BOOLEAN DEFAULT FALSE')
-        ensure_column('listing','specifications','TEXT')
-        ensure_column('listing','views','INTEGER DEFAULT 0')
-        ensure_column('listing','created_at','TIMESTAMP DEFAULT CURRENT_TIMESTAMP')
-
+        student_columns = {col['name'] for col in inspector.get_columns('student')}
+        if 'profile_picture' not in student_columns:
+            with db.engine.begin() as conn:
+                conn.execute(db.text('ALTER TABLE student ADD COLUMN profile_picture VARCHAR(255)'))
+    # Student approval is no longer required: verified students can sign in directly.
+    # Existing records from older versions are migrated without deleting their history.
     Student.query.filter(Student.status == 'pending').update({'status': 'approved'}, synchronize_session=False)
-
+    db.session.commit()
+    # Seed only initial categories; new categories are managed by the admin and displayed to students.
     if Category.query.count() == 0:
-        for n in ['Books & notes', 'Electronics', 'Clothing & shoes', 'Room essentials', 'Sports & hobbies', 'Other']:
-            db.session.add(Category(name=n, specifications=specs_json(DEFAULT_CATEGORY_SPECS.get(n, DEFAULT_CATEGORY_SPECS['Other'])), buying_tips=json.dumps(DEFAULT_BUYING_TIPS.get(n, DEFAULT_BUYING_TIPS['Other']), ensure_ascii=False)))
+        db.session.add_all([Category(name=n) for n in ['Books & notes', 'Electronics', 'Clothing & shoes', 'Room essentials', 'Sports & hobbies', 'Other']])
         db.session.commit()
-    else:
-        for category in Category.query.all():
-            if not category.specifications:
-                category.specifications=specs_json(DEFAULT_CATEGORY_SPECS.get(category.name, DEFAULT_CATEGORY_SPECS['Other']))
-            if not category.buying_tips:
-                category.buying_tips=json.dumps(DEFAULT_BUYING_TIPS.get(category.name, DEFAULT_BUYING_TIPS['Other']), ensure_ascii=False)
-        db.session.commit()
-
-    if Location.query.count() == 0:
-        db.session.add_all([Location(name=n) for n in DEFAULT_LOCATIONS]); db.session.commit()
 
 if __name__ == '__main__': app.run(debug=True)
