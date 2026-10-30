@@ -24,7 +24,8 @@ UPLOAD_ROOT = Path(os.getenv('UPLOAD_ROOT') or str(INSTANCE_DIR / 'uploads'))
 PRODUCT_UPLOADS = UPLOAD_ROOT / 'products'
 ID_UPLOADS = UPLOAD_ROOT / 'ids'
 PROFILE_UPLOADS = UPLOAD_ROOT / 'profiles'
-for folder in (INSTANCE_DIR, PRODUCT_UPLOADS, ID_UPLOADS, PROFILE_UPLOADS): folder.mkdir(parents=True, exist_ok=True)
+MESSAGE_UPLOADS = UPLOAD_ROOT / 'messages'
+for folder in (INSTANCE_DIR, PRODUCT_UPLOADS, ID_UPLOADS, PROFILE_UPLOADS, MESSAGE_UPLOADS): folder.mkdir(parents=True, exist_ok=True)
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'change-this-campusloop-secret-before-deployment')
@@ -282,7 +283,8 @@ class Message(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     conversation_id = db.Column(db.Integer, db.ForeignKey('conversation.id'), nullable=False)
     sender_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
-    body = db.Column(db.Text, nullable=False)
+    body = db.Column(db.Text, nullable=False, default='')
+    image_name = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
     sender = db.relationship('Student', backref='messages')
 
@@ -315,6 +317,9 @@ def save_upload(file, destination):
     name = secure_filename(uuid.uuid4().hex + '.' + ext)
     file.save(destination / name)
     return name
+
+def save_message_image(file):
+    return save_upload(file, MESSAGE_UPLOADS)
 
 def send_email(to, subject, body, html_body=None, attachments=None):
     """Send transactional email through Brevo's HTTP API. Supports optional attachments."""
@@ -1137,8 +1142,17 @@ def conversation_view(conversation_id):
     if session['student_id'] not in {conversation.buyer_id, conversation.seller_id}: abort(404)
     if request.method=='POST':
         body=request.form.get('body','').strip()
-        if not body: return redirect(url_for('conversation_view', conversation_id=conversation.id))
-        msg=Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body); db.session.add(msg); db.session.flush(); conversation.updated_at=datetime.utcnow()
+        image_file=request.files.get('image') or request.files.get('camera_image')
+        image_name=None
+        try:
+            image_name=save_message_image(image_file) if image_file and image_file.filename else None
+        except ValueError as exc:
+            flash(str(exc), 'danger')
+            return redirect(url_for('conversation_view', conversation_id=conversation.id))
+        if not body and not image_name:
+            return redirect(url_for('conversation_view', conversation_id=conversation.id))
+        msg=Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body,image_name=image_name)
+        db.session.add(msg); db.session.flush(); conversation.updated_at=datetime.utcnow()
         db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
     # Mark this conversation read for this student only. Other unopened conversations retain their own counts.
     latest_message = Message.query.filter_by(conversation_id=conversation.id).order_by(Message.id.desc()).first()
@@ -1222,7 +1236,7 @@ def inbox_state():
 def conversation_state(conversation_id):
     c=db.session.get(Conversation,conversation_id) or abort(404)
     if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
-    messages=[{'id':m.id,'body':m.body,'sender_id':m.sender_id,'sender':m.sender.username,'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in c.messages]
+    messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in c.messages]
     other_id=c.seller_id if session['student_id']==c.buyer_id else c.buyer_id
     state=typing_state.get(conversation_id)
     typing=bool(state and state[0]!=session['student_id'] and (datetime.utcnow()-state[1]).total_seconds()<4)
@@ -1262,6 +1276,10 @@ def product_image(filename): return send_from_directory(PRODUCT_UPLOADS, filenam
 
 @app.route('/uploads/profiles/<path:filename>')
 def profile_image(filename): return send_from_directory(PROFILE_UPLOADS, filename)
+
+@app.route('/uploads/messages/<path:filename>')
+@student_required
+def message_image(filename): return send_from_directory(MESSAGE_UPLOADS, filename)
 
 @app.route('/contact-us')
 @student_required
@@ -1548,6 +1566,8 @@ with app.app_context():
 
     if 'student' in tables:
         ensure_column('student','profile_picture','VARCHAR(255)')
+    if 'message' in tables:
+        ensure_column('message','image_name','VARCHAR(255)')
     if 'category' in tables:
         ensure_column('category','specifications','TEXT')
         ensure_column('category','buying_tips','TEXT')
