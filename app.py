@@ -440,6 +440,9 @@ def admin_required(fn):
 
 @app.route('/')
 def home():
+    # New visitors see the welcome/entry page. Logged-in students go straight to the marketplace.
+    if not session.get('student_id'):
+        return render_template('welcome.html')
     listings_query = Listing.query.filter_by(status='approved')
     # Students should browse other students' approved listings, not their own.
     current_student_id = session.get('student_id')

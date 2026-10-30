@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Welcome to CampusLoop{% endblock %}
+{% block content %}
+<section class="welcome-page">
+  <div class="welcome-copy">
+    <div class="welcome-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M6.5 4.5A2.5 2.5 0 0 1 9 2h6a2.5 2.5 0 0 1 2.5 2.5V21l-5.5-3.6L6.5 21z"></path></svg>
+    </div>
+    <p class="eyebrow">WELCOME TO CAMPUSLOOP</p>
+    <h1>Good finds.<br><span>Close to campus.</span></h1>
+    <p class="welcome-lead">Buy, sell and connect with fellow students. Find useful items, meet trusted campus sellers, and inspect before you pay.</p>
+    <div class="welcome-actions">
+      <a class="button primary welcome-button" href="{{ url_for('login') }}">Log in</a>
+      <a class="button light welcome-button" href="{{ url_for('register') }}">Create an account</a>
+    </div>
+    <p class="welcome-note">Already have an account? Log in. New to CampusLoop? Create your free student account.</p>
+  </div>
+  <div class="welcome-art" aria-hidden="true">
+    <div class="welcome-orbit welcome-orbit-one"></div>
+    <div class="welcome-orbit welcome-orbit-two"></div>
+    <div class="welcome-card welcome-card-main">
+      <div class="welcome-card-icon">
+        <svg viewBox="0 0 24 24"><path d="M6.5 4.5A2.5 2.5 0 0 1 9 2h6a2.5 2.5 0 0 1 2.5 2.5V21l-5.5-3.6L6.5 21z"></path></svg>
+      </div>
+      <strong>CampusLoop</strong>
+      <span>Your campus marketplace</span>
+    </div>
+    <div class="welcome-floating welcome-floating-a">BUY</div>
+    <div class="welcome-floating welcome-floating-b">SELL</div>
+    <div class="welcome-floating welcome-floating-c">CONNECT</div>
+  </div>
+</section>
+<section class="welcome-values">
+  <div><b>Buy locally</b><span>Find useful things from students around you.</span></div>
+  <div><b>Sell simply</b><span>Post an item and reach your campus community.</span></div>
+  <div><b>Stay connected</b><span>Chat with sellers and keep everything campus-focused.</span></div>
+</section>
+{% endblock %}
