@@ -1,0 +1,1087 @@
+import os, uuid, smtplib, base64, hashlib, secrets, json
+from pathlib import Path
+from functools import wraps
+from email.message import EmailMessage
+from decimal import Decimal, ROUND_HALF_UP
+from urllib.parse import quote
+import requests
+from flask import Flask, render_template, request, redirect, url_for, flash, session, send_from_directory, abort
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
+from dotenv import load_dotenv
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+import re
+from datetime import datetime
+from sqlalchemy import inspect
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / '.env')
+DATA_ROOT = Path(os.getenv('DATA_ROOT') or str(BASE_DIR / 'instance'))
+INSTANCE_DIR = DATA_ROOT
+UPLOAD_ROOT = Path(os.getenv('UPLOAD_ROOT') or str(INSTANCE_DIR / 'uploads'))
+PRODUCT_UPLOADS = UPLOAD_ROOT / 'products'
+ID_UPLOADS = UPLOAD_ROOT / 'ids'
+PROFILE_UPLOADS = UPLOAD_ROOT / 'profiles'
+for folder in (INSTANCE_DIR, PRODUCT_UPLOADS, ID_UPLOADS, PROFILE_UPLOADS): folder.mkdir(parents=True, exist_ok=True)
+
+app = Flask(__name__)
+app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'change-this-campusloop-secret-before-deployment')
+app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///' + str(INSTANCE_DIR / 'campusloop.db'))
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['MAX_CONTENT_LENGTH'] = 12 * 1024 * 1024
+app.config['ADMIN_USERNAME'] = os.getenv('ADMIN_USERNAME', 'admin')
+app.config['ADMIN_PASSWORD'] = os.getenv('ADMIN_PASSWORD', 'ChangeMe123!')
+
+# Email / M-PESA configuration. Keep secrets in .env and never commit them.
+app.config['SMTP_USE_SSL'] = os.getenv('SMTP_USE_SSL', 'false').lower() == 'true'
+app.config['BREVO_API_KEY'] = os.getenv('BREVO_API_KEY', '')
+app.config['BREVO_SENDER_EMAIL'] = os.getenv('BREVO_SENDER_EMAIL', os.getenv('SMTP_FROM', ''))
+app.config['BREVO_SENDER_NAME'] = os.getenv('BREVO_SENDER_NAME', 'CampusLoop')
+app.config['MPESA_ENV'] = os.getenv('MPESA_ENV', 'sandbox').lower()
+app.config['MPESA_CONSUMER_KEY'] = os.getenv('MPESA_CONSUMER_KEY', '')
+app.config['MPESA_CONSUMER_SECRET'] = os.getenv('MPESA_CONSUMER_SECRET', '')
+app.config['MPESA_SHORTCODE'] = os.getenv('MPESA_SHORTCODE', '')
+app.config['MPESA_PASSKEY'] = os.getenv('MPESA_PASSKEY', '')
+app.config['MPESA_CALLBACK_URL'] = os.getenv('MPESA_CALLBACK_URL', '')
+app.config['MPESA_ACCOUNT_REFERENCE'] = os.getenv('MPESA_ACCOUNT_REFERENCE', 'CampusLoop')
+app.config['MPESA_TRANSACTION_DESC'] = os.getenv('MPESA_TRANSACTION_DESC', 'CampusLoop listing fee')
+app.config['MPESA_TRANSACTION_TYPE'] = os.getenv('MPESA_TRANSACTION_TYPE', 'CustomerPayBillOnline')
+app.config['MPESA_PARTY_B'] = os.getenv('MPESA_PARTY_B', '')
+app.config['MPESA_TIMEOUT'] = int(os.getenv('MPESA_TIMEOUT', '30'))
+# Local testing switch: when true, listing fees are marked paid without contacting Daraja.
+# Keep false for real/sandbox STK testing and production.
+app.config['MPESA_BYPASS_STK'] = os.getenv('MPESA_BYPASS_STK', 'false').lower() == 'true'
+
+db = SQLAlchemy(app)
+ALLOWED = {'jpg', 'jpeg', 'png', 'webp'}
+
+@app.context_processor
+def inject_student_context():
+    """Expose the signed-in student's verification state to public templates."""
+    student = db.session.get(Student, session.get('student_id')) if session.get('student_id') else None
+    return {
+        'nav_student': student,
+        'student_can_post': bool(student and student.status == 'approved' and student.email_verified and student.phone_verified),
+        'inbox_unread_count': Notification.query.filter_by(student_id=session.get('student_id'), is_read=False, kind='message').count() if session.get('student_id') else 0,
+    }
+
+class Student(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    full_name = db.Column(db.String(120), nullable=False)
+    admission_number = db.Column(db.String(80), unique=True, nullable=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    email = db.Column(db.String(160), unique=True, nullable=True)
+    phone = db.Column(db.String(40), nullable=True, default=None)
+    password_hash = db.Column(db.String(255), nullable=False)
+    id_front = db.Column(db.String(255), nullable=True)
+    id_back = db.Column(db.String(255), nullable=True)
+    status = db.Column(db.String(30), default='approved', nullable=False)
+    email_verified = db.Column(db.Boolean, default=False, nullable=False)
+    phone_verified = db.Column(db.Boolean, default=False, nullable=False)
+    profile_picture = db.Column(db.String(255), nullable=True)
+
+class Category(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), unique=True, nullable=False)
+    active = db.Column(db.Boolean, default=True, nullable=False)
+
+class Listing(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(160), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    category = db.Column(db.String(80), nullable=False)
+    price = db.Column(db.Float, nullable=False)
+    image_names = db.Column(db.Text, nullable=False)
+    seller_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    status = db.Column(db.String(30), default='pending')
+    seller = db.relationship('Student', backref='listings')
+
+class Payment(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey('listing.id'), nullable=False, unique=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    amount = db.Column(db.Integer, nullable=False)
+    phone = db.Column(db.String(40), nullable=False)
+    status = db.Column(db.String(30), default='initiated', nullable=False)
+    merchant_request_id = db.Column(db.String(100), nullable=True, index=True)
+    checkout_request_id = db.Column(db.String(100), nullable=True, unique=True, index=True)
+    mpesa_receipt = db.Column(db.String(100), nullable=True)
+    result_code = db.Column(db.String(30), nullable=True)
+    result_description = db.Column(db.String(255), nullable=True)
+    callback_payload = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now(), nullable=False)
+    listing = db.relationship('Listing', backref=db.backref('payment', uselist=False))
+    student = db.relationship('Student', backref='payments')
+
+class Bookmark(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    listing_id = db.Column(db.Integer, db.ForeignKey('listing.id'), nullable=False)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    __table_args__ = (db.UniqueConstraint('student_id', 'listing_id', name='uq_bookmark_student_listing'),)
+    student = db.relationship('Student', backref='bookmarks')
+    listing = db.relationship('Listing', backref='bookmarks')
+
+class Conversation(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    listing_id = db.Column(db.Integer, db.ForeignKey('listing.id'), nullable=False)
+    buyer_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    seller_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now(), nullable=False)
+    listing = db.relationship('Listing', backref='conversations')
+    buyer = db.relationship('Student', foreign_keys=[buyer_id], backref='buyer_conversations')
+    seller = db.relationship('Student', foreign_keys=[seller_id], backref='seller_conversations')
+    messages = db.relationship('Message', backref='conversation', cascade='all, delete-orphan', order_by='Message.created_at')
+    __table_args__ = (db.UniqueConstraint('listing_id', 'buyer_id', name='uq_conversation_listing_buyer'),)
+
+class Message(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversation.id'), nullable=False)
+    sender_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    sender = db.relationship('Student', backref='messages')
+
+class Notification(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False, index=True)
+    title = db.Column(db.String(160), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    kind = db.Column(db.String(40), default='general', nullable=False)
+    link = db.Column(db.String(255), nullable=True)
+    is_read = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    student = db.relationship('Student', backref='notifications')
+
+typing_state = {}
+
+def allowed_image(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED
+
+def save_upload(file, destination):
+    if not file or not file.filename: return None
+    if not allowed_image(file.filename): raise ValueError('Please upload a JPG, JPEG, PNG, or WEBP image.')
+    ext = file.filename.rsplit('.', 1)[1].lower()
+    name = secure_filename(uuid.uuid4().hex + '.' + ext)
+    file.save(destination / name)
+    return name
+
+def send_email(to, subject, body, html_body=None):
+    """Send transactional email through Brevo's HTTP API. SMTP is intentionally not used."""
+    if not to:
+        return False
+    api_key = app.config['BREVO_API_KEY']
+    sender_email = app.config['BREVO_SENDER_EMAIL']
+    sender_name = app.config['BREVO_SENDER_NAME']
+    if not api_key or not sender_email:
+        app.logger.warning('Brevo is not configured; email to %s was not sent.', to)
+        return False
+    html = html_body or '<html><body><pre style="font-family:Arial,sans-serif;white-space:pre-wrap">' + body.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;') + '</pre></body></html>'
+    payload = {
+        'sender': {'name': sender_name, 'email': sender_email},
+        'to': [{'email': to}],
+        'subject': subject,
+        'textContent': body,
+        'htmlContent': html,
+    }
+    try:
+        response = requests.post(
+            'https://api.brevo.com/v3/smtp/email',
+            headers={'api-key': api_key, 'Content-Type': 'application/json', 'Accept': 'application/json'},
+            json=payload,
+            timeout=20,
+        )
+        response.raise_for_status()
+        app.logger.info('Brevo email sent to %s: %s', to, response.json().get('messageId', 'accepted'))
+        return True
+    except Exception as exc:
+        app.logger.exception('Could not send Brevo email to %s: %s', to, exc)
+        return False
+
+
+def send_notice(student, event, details='', security=False):
+    """Send event-relevant email notifications."""
+    if not student or not student.email:
+        return False
+    if security:
+        subject = f'CampusLoop security notice: {event}'
+        body = f"Hello {student.full_name},\n\nThis is an account-security notice from CampusLoop.\n{details}\n\nIf you do not recognize this activity, contact the CampusLoop administrators.\n\nCampusLoop Security"
+    else:
+        subject = f'CampusLoop update: {event}'
+        body = f"Hello {student.full_name},\n\nThere is an update about your CampusLoop account or listing.\n{details}\n\nCampusLoop Team"
+    try:
+        db.session.add(Notification(student_id=student.id, title=event, body=details[:500] or subject, kind='security' if security else 'general'))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+    return send_email(student.email, subject, body)
+
+def normalize_mpesa_phone(value):
+    digits = re.sub(r'\D', '', value or '')
+    if digits.startswith('254') and len(digits) == 12:
+        return digits
+    if digits.startswith('0') and len(digits) == 10:
+        return '254' + digits[1:]
+    if len(digits) == 9 and digits.startswith('7'):
+        return '254' + digits
+    raise ValueError('Enter a valid Kenyan M-PESA number, for example 0712345678.')
+
+def listing_fee(price):
+    # STK Push Amount is an integer. Round the exact 2% fee to the nearest KSh.
+    fee = (Decimal(str(price)) * Decimal('0.02')).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+    return max(1, int(fee))
+
+def mpesa_base_url():
+    return 'https://api.safaricom.co.ke' if app.config['MPESA_ENV'] == 'production' else 'https://sandbox.safaricom.co.ke'
+
+def mpesa_configured():
+    required = [
+        app.config['MPESA_CONSUMER_KEY'],
+        app.config['MPESA_CONSUMER_SECRET'],
+        app.config['MPESA_SHORTCODE'],
+        app.config['MPESA_PASSKEY'],
+        app.config['MPESA_CALLBACK_URL'],
+    ]
+    return all(required)
+
+def mpesa_access_token():
+    if not mpesa_configured():
+        raise RuntimeError('M-PESA is not configured. Add the Daraja credentials and public callback URL to .env.')
+    auth = base64.b64encode(
+        f"{app.config['MPESA_CONSUMER_KEY']}:{app.config['MPESA_CONSUMER_SECRET']}".encode()
+    ).decode()
+    url = mpesa_base_url() + '/oauth/v1/generate?grant_type=client_credentials'
+    response = requests.get(
+        url,
+        headers={'Authorization': f'Basic {auth}'},
+        timeout=app.config['MPESA_TIMEOUT'],
+    )
+    response.raise_for_status()
+    data = response.json()
+    token = data.get('access_token')
+    if not token:
+        raise RuntimeError('Daraja did not return an access token.')
+    return token
+
+def initiate_stk_push(payment):
+    phone = normalize_mpesa_phone(payment.phone)
+    timestamp = __import__('datetime').datetime.now().strftime('%Y%m%d%H%M%S')
+    password_raw = f"{app.config['MPESA_SHORTCODE']}{app.config['MPESA_PASSKEY']}{timestamp}"
+    password = base64.b64encode(password_raw.encode()).decode()
+    payload = {
+        'BusinessShortCode': app.config['MPESA_SHORTCODE'],
+        'Password': password,
+        'Timestamp': timestamp,
+        'TransactionType': app.config['MPESA_TRANSACTION_TYPE'],
+        'Amount': payment.amount,
+        'PartyA': phone,
+        'PartyB': app.config['MPESA_PARTY_B'] or app.config['MPESA_SHORTCODE'],
+        'PhoneNumber': phone,
+        'CallBackURL': app.config['MPESA_CALLBACK_URL'],
+        'AccountReference': f"{app.config['MPESA_ACCOUNT_REFERENCE']}-{payment.listing_id}",
+        'TransactionDesc': app.config['MPESA_TRANSACTION_DESC'],
+    }
+    token = mpesa_access_token()
+    response = requests.post(
+        mpesa_base_url() + '/mpesa/stkpush/v1/processrequest',
+        headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'},
+        json=payload,
+        timeout=app.config['MPESA_TIMEOUT'],
+    )
+    response.raise_for_status()
+    data = response.json()
+    if str(data.get('ResponseCode')) != '0':
+        raise RuntimeError(data.get('ResponseDescription') or data.get('errorMessage') or 'M-PESA rejected the STK Push request.')
+    payment.merchant_request_id = data.get('MerchantRequestID')
+    payment.checkout_request_id = data.get('CheckoutRequestID')
+    payment.status = 'stk_sent'
+    payment.result_description = data.get('CustomerMessage') or data.get('ResponseDescription')
+    db.session.commit()
+    return data
+
+def generate_email_verification_token(student):
+    serializer = URLSafeTimedSerializer(app.config['SECRET_KEY'])
+    return serializer.dumps({'student_id': student.id, 'email': student.email}, salt='campusloop-email-verification')
+
+
+def student_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        sid = session.get('student_id')
+        if not sid:
+            flash('Please sign in to continue.', 'warning'); return redirect(url_for('login'))
+        student = db.session.get(Student, sid)
+        if not student or student.status == 'suspended':
+            session.pop('student_id', None)
+            flash('This account is suspended. Contact CampusLoop support if you believe this is a mistake.', 'danger')
+            return redirect(url_for('login'))
+        return fn(*args, **kwargs)
+    return wrapper
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get('is_admin'): return redirect(url_for('admin_login'))
+        return fn(*args, **kwargs)
+    return wrapper
+
+@app.route('/')
+def home():
+    listings = Listing.query.filter_by(status='approved').order_by(Listing.id.desc()).all()
+    categories = Category.query.filter_by(active=True).order_by(Category.name).all()
+    selected = request.args.get('category', '').strip()
+    q = request.args.get('q', '').strip()
+    try: min_price = float(request.args.get('min_price', '') or 0)
+    except ValueError: min_price = 0
+    try: max_price = float(request.args.get('max_price', '') or 0)
+    except ValueError: max_price = 0
+    if q:
+        ql = q.lower(); listings = [item for item in listings if ql in item.title.lower() or ql in item.description.lower() or ql in item.category.lower() or ql in item.seller.username.lower()]
+    if selected: listings = [item for item in listings if item.category == selected]
+    if min_price: listings = [item for item in listings if item.price >= min_price]
+    if max_price: listings = [item for item in listings if item.price <= max_price]
+    bookmarked_ids = set()
+    if session.get('student_id'):
+        bookmarked_ids = {b.listing_id for b in Bookmark.query.filter_by(student_id=session['student_id']).all()}
+    return render_template('home.html', listings=listings, categories=categories, selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''))
+
+def normalize_id(value):
+    return re.sub(r'[^A-Z0-9]', '', (value or '').upper())
+
+def scan_id_images(back_path, front_path):
+    """Try barcode and OCR extraction when optional native tools are installed.
+    Manual confirmation is retained as a fallback so registration still works on machines
+    without a barcode/OCR engine.
+    """
+    barcode_value, ocr_text = '', ''
+    try:
+        from PIL import Image
+        from pyzbar.pyzbar import decode
+        decoded = decode(Image.open(back_path))
+        if decoded:
+            barcode_value = decoded[0].data.decode('utf-8', errors='ignore').strip()
+    except Exception as exc:
+        app.logger.info('Barcode scanner unavailable or no barcode found: %s', exc)
+    try:
+        import pytesseract
+        from PIL import Image
+        ocr_text = pytesseract.image_to_string(Image.open(front_path))
+    except Exception as exc:
+        app.logger.info('OCR unavailable for ID front: %s', exc)
+    # The known Karatina-style registration format includes letters, digits and separators.
+    match = re.search(r'\b[A-Z]{1,4}\s*\d{1,5}\s*/\s*[A-Z0-9]{2,10}\s*/\s*\d{2,4}\b', ocr_text, re.I)
+    extracted_admission = re.sub(r'\s+', '', match.group(0)) if match else ''
+    name = ''
+    if ocr_text:
+        for line in ocr_text.splitlines():
+            cleaned = re.sub(r'^(name|student name)\s*:?\s*', '', line.strip(), flags=re.I)
+            if cleaned and re.search(r'[A-Za-z]{2,}', cleaned) and not re.search(r'university|expiry|registration|reg no|student identification|karatina', cleaned, re.I):
+                name = cleaned[:120]; break
+    return barcode_value, extracted_admission, name, ocr_text
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    """Create a student account and immediately send a CampusLoop welcome email."""
+    if request.method == 'POST':
+        full_name = request.form.get('full_name', '').strip()
+        username = request.form.get('username', '').strip()
+        email = request.form.get('email', '').strip().lower()
+        password = request.form.get('password', '')
+        confirm_password = request.form.get('confirm_password', '')
+        if not full_name or not username or not email or not password or not confirm_password:
+            flash('Complete all fields to create your account.', 'danger')
+            return render_template('register.html', full_name=full_name, username=username, email=email)
+        if '@' not in email or '.' not in email.rsplit('@', 1)[-1]:
+            flash('Enter a valid email address.', 'danger')
+            return render_template('register.html', full_name=full_name, username=username, email=email)
+        if len(password) < 8:
+            flash('Use a password with at least 8 characters.', 'danger')
+            return render_template('register.html', full_name=full_name, username=username, email=email)
+        if password != confirm_password:
+            flash('The passwords do not match.', 'danger')
+            return render_template('register.html', full_name=full_name, username=username, email=email)
+        if Student.query.filter_by(username=username).first():
+            flash('That username is already taken. Choose another one.', 'danger')
+            return render_template('register.html', full_name=full_name, username=username, email=email)
+        if Student.query.filter_by(email=email).first():
+            flash('That email is already linked to an account. Use another email or reset the password.', 'danger')
+            return render_template('register.html', full_name=full_name, username=username, email=email)
+        student = Student(full_name=full_name, admission_number=None, username=username,
+                          email=email, phone=None, password_hash=generate_password_hash(password),
+                          id_front=None, id_back=None, status='approved', email_verified=False)
+        db.session.add(student)
+        db.session.commit()
+        verify_link = url_for('verify_email', token=generate_email_verification_token(student), _external=True)
+        html = f'''<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#17342b">
+          <div style="background:#123d31;color:#fff;padding:26px;border-radius:18px 18px 0 0"><div style="font-size:26px;font-weight:800">CampusLoop</div><div style="opacity:.82;margin-top:5px">Your campus marketplace</div></div>
+          <div style="padding:30px;border:1px solid #dce9e2;border-top:0;border-radius:0 0 18px 18px">
+          <h1 style="margin-top:0">Welcome to CampusLoop, {full_name}!</h1>
+          <p>Your CampusLoop account has been created successfully. Verify your email to activate sign-in.</p>
+          <p>Please verify your email address so your account can receive marketplace and account-recovery emails.</p>
+          <p><a href="{verify_link}" style="display:inline-block;background:#14856c;color:#fff;text-decoration:none;padding:13px 20px;border-radius:10px;font-weight:700">Verify my email</a></p>
+          <p style="color:#66776f;font-size:13px">This verification link expires in 30 minutes. If you did not create this account, you can ignore this email.</p>
+          <p>— CampusLoop Team</p></div></div>'''
+        sent = send_email(student.email, 'Welcome to CampusLoop — verify your email',
+                          f'Welcome to CampusLoop, {full_name}! Your account was created successfully and is ready for verification. Verify your email here: {verify_link}', html)
+        if sent:
+            flash('Welcome to CampusLoop! Your account was created successfully. Check your email to verify your address; your account is ready; verify your email before signing in.', 'success')
+        else:
+            flash('Your CampusLoop account was created successfully, but the welcome email could not be sent. Configure Brevo and try again from your profile.', 'warning')
+        return redirect(url_for('login'))
+    return render_template('register.html', full_name='', username='', email='')
+
+@app.route('/register/account', methods=['GET', 'POST'])
+def register_account():
+    # Redirect old bookmarks from the removed ID-scanning registration flow.
+    return redirect(url_for('register'))
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        key = request.form.get('username', '').strip(); student = Student.query.filter((Student.username == key) | (Student.email == key.lower())).first()
+        if student and check_password_hash(student.password_hash, request.form.get('password', '')):
+            if student.status == 'suspended':
+                flash('This account is suspended. Contact CampusLoop support if you believe this is a mistake.', 'danger'); return render_template('login.html')
+            if not student.email_verified:
+                flash('Your account is not verified yet. Please click the verification link in your CampusLoop email, then sign in again.', 'warning'); return render_template('login.html')
+            session.clear(); session['student_id'] = student.id
+            return redirect(url_for('home'))
+        flash('Invalid username/email or password.', 'danger')
+    return render_template('login.html')
+
+@app.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    if request.method == 'POST':
+        identifier = request.form.get('identifier', '').strip()
+        student = Student.query.filter((Student.username == identifier) | (Student.email == identifier.lower())).first()
+        if student and student.email and student.email_verified:
+            serializer = URLSafeTimedSerializer(app.config['SECRET_KEY'])
+            token = serializer.dumps({'student_id': student.id}, salt='campusloop-password-reset')
+            reset_link = url_for('reset_password', token=token, _external=True)
+            html = f'''<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#17342b"><h2>Reset your CampusLoop password</h2><p>Hello {student.full_name},</p><p>We received a request to reset your password.</p><p><a href="{reset_link}" style="display:inline-block;background:#14856c;color:#fff;text-decoration:none;padding:13px 20px;border-radius:10px;font-weight:700">Reset password</a></p><p>This link expires in 30 minutes and can only be used for your account.</p><p>If you did not request this, ignore this email.</p><p>— CampusLoop Security</p></div>'''
+            sent = send_email(student.email, 'Reset your CampusLoop password',
+                              f'''Hello {student.full_name},\n\nReset your CampusLoop password here. The link expires in 30 minutes:\n\n{reset_link}\n\nIf you did not request this, ignore this email.''', html)
+            if not sent:
+                app.logger.warning('Password reset email could not be delivered to %s', student.email)
+        flash('If the account has a verified email address, password-reset instructions have been sent.', 'success')
+        return redirect(url_for('forgot_password'))
+    return render_template('forgot_password.html')
+
+@app.route('/reset-password/<token>', methods=['GET', 'POST'])
+def reset_password(token):
+    serializer = URLSafeTimedSerializer(app.config['SECRET_KEY'])
+    try:
+        data = serializer.loads(token, salt='campusloop-password-reset', max_age=1800)
+        student = db.session.get(Student, int(data['student_id']))
+    except (BadSignature, SignatureExpired, KeyError, ValueError, TypeError):
+        student = None
+    if not student or not student.email_verified:
+        flash('That reset link is invalid or expired. Request a new one.', 'danger')
+        return redirect(url_for('forgot_password'))
+    if request.method == 'POST':
+        password = request.form.get('password', '')
+        if len(password) < 8:
+            flash('Use a password with at least 8 characters.', 'danger')
+        elif password != request.form.get('confirm_password', ''):
+            flash('The passwords do not match.', 'danger')
+        else:
+            student.password_hash = generate_password_hash(password); db.session.commit()
+            send_notice(student, 'Password changed', 'Your CampusLoop password was changed. If you did not make this change, contact support.', security=True)
+            flash('Password updated. You can now sign in.', 'success')
+            return redirect(url_for('login'))
+    return render_template('reset_password.html')
+
+@app.route('/logout')
+def logout():
+    session.clear(); flash('You have been signed out.', 'success'); return redirect(url_for('home'))
+
+@app.route('/profile', methods=['GET', 'POST'])
+@student_required
+def profile():
+    student = db.session.get(Student, session['student_id'])
+    if request.method == 'POST':
+        action = request.form.get('action')
+        if action in {'email', 'phone'}:
+            value = request.form.get(action, '').strip()
+            if not value:
+                flash(f'Enter your {action} address/number first.', 'danger')
+            elif action == 'email' and ('@' not in value or '.' not in value.rsplit('@', 1)[-1]):
+                flash('Enter a valid email address.', 'danger')
+            elif action == 'email' and Student.query.filter(Student.email == value.lower(), Student.id != student.id).first():
+                flash('That email is already linked to another account.', 'danger')
+            else:
+                if action == 'email':
+                    new_email = value.lower(); changed = student.email != new_email; student.email = new_email
+                    if changed: student.email_verified = False
+                    db.session.commit()
+                    token = generate_email_verification_token(student); verify_link = url_for('verify_email', token=token, _external=True)
+                    sent = send_email(student.email, 'Verify your CampusLoop email address', f'Hello {student.full_name},\n\nClick the link below to verify your CampusLoop email address. The link expires in 30 minutes:\n\n{verify_link}\n\nCampusLoop Team')
+                    flash('Verification email sent. Check your inbox and click the verification link.' if sent else 'Email saved, but the verification email could not be sent. Check your Brevo settings.', 'success' if sent else 'danger')
+                else:
+                    student.phone = value; student.phone_verified = request.form.get('demo_verify') == 'yes'; db.session.commit(); flash('Phone verification completed for this environment.' if student.phone_verified else 'Phone number saved.', 'success')
+        elif action == 'profile_picture':
+            try:
+                name = save_upload(request.files.get('profile_picture'), PROFILE_UPLOADS)
+                if not name: raise ValueError('Choose a profile picture first.')
+                old = student.profile_picture; student.profile_picture = name; db.session.commit()
+                if old:
+                    try: (PROFILE_UPLOADS / old).unlink(missing_ok=True)
+                    except Exception: pass
+                flash('Profile picture updated.', 'success')
+            except ValueError as exc: flash(str(exc), 'danger')
+        elif action == 'remove_profile_picture':
+            old=student.profile_picture; student.profile_picture=None; db.session.commit()
+            if old:
+                try: (PROFILE_UPLOADS / old).unlink(missing_ok=True)
+                except Exception: pass
+            flash('Profile picture removed.', 'success')
+        return redirect(url_for('profile'))
+    return render_template('profile.html', student=student)
+
+@app.route('/change-password', methods=['GET', 'POST'])
+@student_required
+def change_password():
+    student=db.session.get(Student, session['student_id'])
+    if request.method == 'POST':
+        current=request.form.get('current_password',''); new=request.form.get('password',''); confirm=request.form.get('confirm_password','')
+        if not check_password_hash(student.password_hash, current): flash('Your current password is incorrect.', 'danger')
+        elif len(new) < 8: flash('Use a new password with at least 8 characters.', 'danger')
+        elif new != confirm: flash('The new passwords do not match.', 'danger')
+        else:
+            student.password_hash=generate_password_hash(new); db.session.commit(); send_notice(student,'Password changed','Your CampusLoop password was changed. If you did not make this change, contact support.',security=True); flash('Password changed successfully.', 'success'); return redirect(url_for('profile'))
+    return render_template('change_password.html')
+
+@app.route('/delete-account', methods=['POST'])
+@student_required
+def delete_account():
+    student=db.session.get(Student, session['student_id'])
+    listings=Listing.query.filter_by(seller_id=student.id).all()
+    conversations=Conversation.query.filter((Conversation.buyer_id==student.id)|(Conversation.seller_id==student.id)).all()
+    for c in conversations: db.session.delete(c)
+    db.session.flush()
+    for listing in listings:
+        Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+        Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+        for filename in (listing.image_names or '').split('|'):
+            if filename:
+                try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
+                except Exception: pass
+        db.session.delete(listing)
+    Bookmark.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+    Notification.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+    db.session.delete(student); db.session.commit(); session.clear()
+    flash('Your CampusLoop account and its associated history have been permanently deleted.', 'success')
+    return redirect(url_for('home'))
+
+@app.route('/report-problem', methods=['GET','POST'])
+def report_problem():
+    student=db.session.get(Student, session['student_id']) if session.get('student_id') else None
+    if request.method=='POST':
+        subject=request.form.get('subject','').strip(); details=request.form.get('details','').strip(); contact=(student.email if student else request.form.get('email','').strip())
+        if not subject or not details or not contact: flash('Please add a subject, your contact email, and describe the problem.', 'danger')
+        else:
+            recipient=app.config.get('BREVO_SENDER_EMAIL')
+            sender_name=student.full_name if student else request.form.get('name','Guest')
+            sent=send_email(recipient, f'CampusLoop problem report: {subject}', f'From: {sender_name}\nEmail: {contact}\n\n{details}') if recipient else False
+            flash('Problem report sent to CampusLoop support.' if sent else 'Your report could not be sent right now. Please try again later.', 'success' if sent else 'danger')
+            if sent: return redirect(url_for('profile') if student else url_for('home'))
+    return render_template('report_problem.html', student=student)
+
+@app.route('/verify-email/<token>')
+def verify_email(token):
+    serializer = URLSafeTimedSerializer(app.config['SECRET_KEY'])
+    try:
+        data = serializer.loads(token, salt='campusloop-email-verification', max_age=1800)
+        student = db.session.get(Student, int(data['student_id']))
+        if not student or not student.email or student.email.lower() != str(data['email']).lower():
+            raise ValueError('email mismatch')
+    except (BadSignature, SignatureExpired, KeyError, ValueError, TypeError):
+        flash('That email verification link is invalid or expired. Request a new one from My Profile.', 'danger')
+        return redirect(url_for('profile') if session.get('student_id') else url_for('login'))
+    student.email_verified = True
+    db.session.commit()
+    flash('Email verified successfully. You can now use your verified email for listing notifications and account recovery.', 'success')
+    return redirect(url_for('profile'))
+
+@app.route('/verify', methods=['GET', 'POST'])
+@student_required
+def verify_contact():
+    # Compatibility route for older bookmarks: verification is now managed from the profile.
+    return redirect(url_for('profile'))
+
+@app.route('/sell', methods=['GET', 'POST'])
+@student_required
+def sell():
+    student = db.session.get(Student, session['student_id'])
+    if not (student.email_verified and student.phone_verified):
+        flash('Before posting an item, verify your phone number. Your email is already verified.', 'warning')
+        return redirect(url_for('profile', required=1))
+    categories = Category.query.filter_by(active=True).order_by(Category.name).all()
+    if request.method == 'POST':
+        title = request.form.get('title', '').strip()
+        description = request.form.get('description', '').strip()
+        category = request.form.get('category', '').strip()
+        try:
+            price = float(request.form.get('price', '0'))
+        except ValueError:
+            price = 0
+        files = [f for f in request.files.getlist('photos') if f and f.filename]
+        if not title or not description or not category or price <= 0 or not files:
+            flash('Add the item details, a valid price, and at least one photo.', 'danger')
+            return render_template('sell.html', categories=categories)
+        if category not in {c.name for c in categories}:
+            flash('Please choose a current category.', 'danger')
+            return render_template('sell.html', categories=categories)
+        if len(files) > 6:
+            flash('You can upload up to six photos per listing.', 'danger')
+            return render_template('sell.html', categories=categories)
+        try:
+            phone = normalize_mpesa_phone(student.phone)
+            names = [save_upload(f, PRODUCT_UPLOADS) for f in files]
+        except ValueError as e:
+            flash(str(e), 'danger')
+            return render_template('sell.html', categories=categories)
+
+        fee = listing_fee(price)
+        listing = Listing(
+            title=title, description=description, category=category, price=price,
+            image_names='|'.join(names), seller_id=student.id, status='payment_pending'
+        )
+        db.session.add(listing)
+        db.session.flush()
+        payment = Payment(
+            listing_id=listing.id, student_id=student.id, amount=fee, phone=phone, status='initiated'
+        )
+        db.session.add(payment)
+        db.session.commit()
+
+        # TEST MODE: bypass Daraja STK Push while preserving the real workflow.
+        # The listing is marked as paid and moved to admin review, exactly as it would
+        # be after a successful callback. Disable this before real/sandbox payment tests.
+        if app.config['MPESA_BYPASS_STK']:
+            payment.status = 'paid'
+            payment.result_code = 'TEST_BYPASS'
+            payment.result_description = 'Payment bypassed in local testing mode.'
+            listing.status = 'pending'
+            db.session.commit()
+            send_notice(
+                student,
+                'Listing submitted for admin review',
+                f'Your listing “{listing.title}” was submitted in TEST MODE. The KSh {fee:,} 2% listing fee was bypassed for testing. An administrator will review the listing next.'
+            )
+            flash(f'Test payment bypassed. Your listing is now pending admin review (2% fee: KSh {fee:,}).', 'success')
+            return redirect(url_for('home'))
+
+        if not mpesa_configured():
+            payment.status = 'failed'
+            payment.result_description = 'M-PESA is not configured.'
+            db.session.commit()
+            flash('Your listing was saved but payment could not start because M-PESA is not configured. Add the Daraja settings to .env, then retry the payment.', 'danger')
+            return redirect(url_for('payment_page', payment_id=payment.id))
+
+        try:
+            initiate_stk_push(payment)
+        except Exception as exc:
+            app.logger.exception('M-PESA STK Push failed for payment %s', payment.id)
+            payment.status = 'failed'
+            payment.result_description = str(exc)[:255]
+            db.session.commit()
+            flash('We could not start the M-PESA STK Push. Check the phone number and Daraja configuration, then retry.', 'danger')
+            return redirect(url_for('payment_page', payment_id=payment.id))
+
+        flash(f'M-PESA payment prompt sent to {phone}. Approve KSh {fee:,} on your phone to submit the listing for admin review.', 'success')
+        return redirect(url_for('payment_page', payment_id=payment.id))
+    return render_template('sell.html', categories=categories)
+
+@app.route('/payment/<int:payment_id>')
+@student_required
+def payment_page(payment_id):
+    payment = db.session.get(Payment, payment_id) or abort(404)
+    if payment.student_id != session['student_id']:
+        abort(404)
+    return render_template('payment.html', payment=payment, listing=payment.listing)
+
+@app.route('/payment/<int:payment_id>/status')
+@student_required
+def payment_status(payment_id):
+    payment = db.session.get(Payment, payment_id) or abort(404)
+    if payment.student_id != session['student_id']:
+        abort(404)
+    return {
+        'status': payment.status,
+        'listing_status': payment.listing.status,
+        'amount': payment.amount,
+        'receipt': payment.mpesa_receipt,
+        'message': payment.result_description or ''
+    }
+
+@app.route('/payment/<int:payment_id>/retry', methods=['POST'])
+@student_required
+def payment_retry(payment_id):
+    payment = db.session.get(Payment, payment_id) or abort(404)
+    if payment.student_id != session['student_id']:
+        abort(404)
+    if payment.status == 'paid' or payment.listing.status == 'pending':
+        flash('This listing has already been paid and submitted for admin review.', 'success')
+        return redirect(url_for('payment_page', payment_id=payment.id))
+    if payment.listing.status == 'rejected':
+        flash('This listing was rejected and cannot be paid again.', 'warning')
+        return redirect(url_for('home'))
+    try:
+        initiate_stk_push(payment)
+    except Exception as exc:
+        app.logger.exception('M-PESA retry failed for payment %s', payment.id)
+        payment.status = 'failed'
+        payment.result_description = str(exc)[:255]
+        db.session.commit()
+        flash('M-PESA retry failed. Check your Daraja configuration and try again.', 'danger')
+    else:
+        flash(f'A new M-PESA prompt was sent to {payment.phone}.', 'success')
+    return redirect(url_for('payment_page', payment_id=payment.id))
+
+@app.route('/mpesa/callback', methods=['POST'])
+def mpesa_callback():
+    payload = request.get_json(silent=True) or {}
+    app.logger.info('Received M-PESA callback: %s', json.dumps(payload, default=str)[:5000])
+    stk = payload.get('Body', {}).get('stkCallback', {})
+    checkout_id = stk.get('CheckoutRequestID')
+    if not checkout_id:
+        return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
+
+    payment = Payment.query.filter_by(checkout_request_id=checkout_id).first()
+    if not payment:
+        # Safaricom may retry callbacks; acknowledge unknown IDs without creating a payment.
+        app.logger.warning('Unknown M-PESA CheckoutRequestID: %s', checkout_id)
+        return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
+
+    result_code = str(stk.get('ResultCode', ''))
+    payment.result_code = result_code
+    payment.result_description = stk.get('ResultDesc', '')
+    payment.callback_payload = json.dumps(payload, default=str)[:20000]
+
+    if result_code == '0':
+        metadata = {}
+        for item in stk.get('CallbackMetadata', {}).get('Item', []):
+            if item.get('Name'):
+                metadata[item['Name']] = item.get('Value')
+        receipt = metadata.get('MpesaReceiptNumber')
+        callback_amount = metadata.get('Amount')
+        callback_phone = str(metadata.get('PhoneNumber', ''))
+        # Never trust the browser for the amount: callback must match the stored payment.
+        amount_matches = callback_amount is not None and Decimal(str(callback_amount)) == Decimal(str(payment.amount))
+        phone_matches = not callback_phone or callback_phone == payment.phone
+        if not amount_matches or not phone_matches:
+            payment.status = 'failed'
+            payment.result_description = 'M-PESA callback did not match the stored payment amount or phone number.'
+            db.session.commit()
+            app.logger.error('M-PESA callback mismatch for payment %s', payment.id)
+            return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
+        payment.status = 'paid'
+        payment.mpesa_receipt = str(receipt or '')
+        if payment.listing.status not in {'payment_pending', 'payment_failed'}:
+            payment.result_description = 'Payment received after the listing had already been closed by an administrator.'
+            db.session.commit()
+            return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
+        payment.listing.status = 'pending'
+        db.session.commit()
+        send_notice(
+            payment.student,
+            'Listing fee paid',
+            f'Your KSh {payment.amount:,} listing fee was received (M-PESA receipt {payment.mpesa_receipt or "confirmed"}). Your item “{payment.listing.title}” is now pending administrator review.'
+        )
+    else:
+        payment.status = 'cancelled' if result_code in {'1032', '1037'} else 'failed'
+        payment.listing.status = 'payment_failed'
+        db.session.commit()
+        send_notice(
+            payment.student,
+            'Listing payment not completed',
+            f'The KSh {payment.amount:,} M-PESA listing fee for “{payment.listing.title}” was not completed. You can return to the payment page and retry.'
+        )
+    return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
+
+@app.route('/listing/<int:listing_id>')
+def listing_detail(listing_id):
+    listing = db.session.get(Listing, listing_id) or abort(404)
+    if listing.status != 'approved' and session.get('student_id') != listing.seller_id and not session.get('is_admin'):
+        abort(404)
+    favorite = bool(session.get('student_id') and Bookmark.query.filter_by(student_id=session['student_id'], listing_id=listing.id).first())
+    return render_template('listing_detail.html', listing=listing, favorite=favorite)
+
+@app.route('/favorites')
+@student_required
+def favorites():
+    q=request.args.get('q','').strip().lower()
+    saved = Listing.query.join(Bookmark, Bookmark.listing_id == Listing.id).filter(Bookmark.student_id == session['student_id']).order_by(Bookmark.id.desc()).all()
+    if q: saved=[item for item in saved if q in item.title.lower() or q in item.description.lower() or q in item.category.lower() or q in item.seller.username.lower()]
+    return render_template('favorites.html', listings=saved, q=request.args.get('q',''))
+
+@app.route('/favorite/<int:listing_id>', methods=['POST'])
+@student_required
+def toggle_favorite(listing_id):
+    listing = db.session.get(Listing, listing_id) or abort(404)
+    if listing.status != 'approved': abort(404)
+    existing = Bookmark.query.filter_by(student_id=session['student_id'], listing_id=listing.id).first()
+    if existing:
+        db.session.delete(existing); state='removed'
+    else:
+        db.session.add(Bookmark(student_id=session['student_id'], listing_id=listing.id)); state='saved'
+    db.session.commit(); flash(f'Favourite {state}.', 'success')
+    return redirect(request.referrer or url_for('home'))
+
+@app.route('/my-listings')
+@student_required
+def my_listings():
+    listings = Listing.query.filter_by(seller_id=session['student_id']).order_by(Listing.id.desc()).all()
+    return render_template('my_listings.html', listings=listings)
+
+@app.route('/listing/<int:listing_id>/edit', methods=['GET', 'POST'])
+@student_required
+def edit_listing(listing_id):
+    listing = db.session.get(Listing, listing_id) or abort(404)
+    if listing.seller_id != session['student_id']: abort(404)
+    if listing.status not in {'payment_pending', 'payment_failed', 'pending'}:
+        flash('Only listings waiting for payment or admin review can be edited.', 'warning'); return redirect(url_for('my_listings'))
+    categories = Category.query.filter_by(active=True).order_by(Category.name).all()
+    if request.method == 'POST':
+        title=request.form.get('title','').strip(); description=request.form.get('description','').strip(); category=request.form.get('category','').strip()
+        if not title or not description or not category:
+            flash('Title, category and description are required.', 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories)
+        if category not in {c.name for c in categories}:
+            flash('Please choose a current category.', 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories)
+        listing.title=title; listing.description=description; listing.category=category
+        files=[f for f in request.files.getlist('photos') if f and f.filename]
+        if files:
+            if len(files)>6:
+                flash('You can upload up to six photos.', 'danger'); return render_template('edit_listing.html', listing=listing, categories=categories)
+            try: listing.image_names='|'.join(save_upload(f, PRODUCT_UPLOADS) for f in files)
+            except ValueError as e:
+                flash(str(e),'danger'); return render_template('edit_listing.html', listing=listing, categories=categories)
+        db.session.commit(); flash('Listing updated successfully.', 'success'); return redirect(url_for('my_listings'))
+    return render_template('edit_listing.html', listing=listing, categories=categories)
+
+@app.route('/listing/<int:listing_id>/delete', methods=['POST'])
+@student_required
+def delete_listing(listing_id):
+    listing=db.session.get(Listing, listing_id) or abort(404)
+    if listing.seller_id != session['student_id']: abort(404)
+    if listing.status == 'sold':
+        flash('A sold listing is kept in your history.', 'warning'); return redirect(url_for('my_listings'))
+    listing.status='deleted'; db.session.commit(); flash('Listing removed. Its history has been kept in your account.', 'success')
+    return redirect(url_for('my_listings'))
+
+@app.route('/listing/<int:listing_id>/sold', methods=['POST'])
+@student_required
+def mark_listing_sold(listing_id):
+    listing=db.session.get(Listing, listing_id) or abort(404)
+    if listing.seller_id != session['student_id']: abort(404)
+    if listing.status != 'approved': flash('Only a live marketplace listing can be marked as sold.', 'warning')
+    else: listing.status='sold'; db.session.commit(); flash('Listing marked as sold.', 'success')
+    return redirect(url_for('my_listings'))
+
+@app.route('/inbox')
+@student_required
+def inbox():
+    q=request.args.get('q','').strip().lower()
+    conversations = Conversation.query.filter((Conversation.buyer_id == session['student_id']) | (Conversation.seller_id == session['student_id'])).order_by(Conversation.updated_at.desc()).all()
+    if q:
+        conversations=[c for c in conversations if q in c.listing.title.lower() or q in (c.seller if c.buyer_id==session['student_id'] else c.buyer).username.lower() or (c.messages[-1].body.lower() if c.messages else '') .find(q)>=0]
+    return render_template('inbox.html', conversations=conversations, current_id=session['student_id'], q=request.args.get('q',''))
+
+@app.route('/inbox/<int:conversation_id>', methods=['GET','POST'])
+@student_required
+def conversation_view(conversation_id):
+    conversation=db.session.get(Conversation, conversation_id) or abort(404)
+    if session['student_id'] not in {conversation.buyer_id, conversation.seller_id}: abort(404)
+    if request.method=='POST':
+        body=request.form.get('body','').strip()
+        if not body: return redirect(url_for('conversation_view', conversation_id=conversation.id))
+        msg=Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body); db.session.add(msg); db.session.flush(); conversation.updated_at=datetime.utcnow()
+        recipient=conversation.seller_id if session['student_id']==conversation.buyer_id else conversation.buyer_id
+        db.session.add(Notification(student_id=recipient,title=f'New message from @{db.session.get(Student,session["student_id"]).username}',body=body[:160],kind='message',link=url_for('conversation_view',conversation_id=conversation.id)))
+        db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
+    # mark notifications for this conversation as read
+    for n in Notification.query.filter_by(student_id=session['student_id'],kind='message',is_read=False).all():
+        if n.link == url_for('conversation_view',conversation_id=conversation.id): n.is_read=True
+    db.session.commit()
+    other=conversation.seller if session['student_id']==conversation.buyer_id else conversation.buyer
+    return render_template('conversation.html', conversation=conversation, other=other, current_id=session['student_id'])
+
+@app.route('/message/<int:listing_id>', methods=['POST'])
+@student_required
+def start_message(listing_id):
+    listing=db.session.get(Listing, listing_id) or abort(404)
+    if listing.status != 'approved': abort(404)
+    if listing.seller_id == session['student_id']:
+        flash('This is your own listing.','warning'); return redirect(url_for('listing_detail', listing_id=listing.id))
+    conversation=Conversation.query.filter_by(listing_id=listing.id, buyer_id=session['student_id']).first()
+    if not conversation:
+        conversation=Conversation(listing_id=listing.id,buyer_id=session['student_id'],seller_id=listing.seller_id); db.session.add(conversation); db.session.flush()
+    body=request.form.get('body','').strip()
+    if body:
+        db.session.add(Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body)); conversation.updated_at=datetime.utcnow(); db.session.add(Notification(student_id=conversation.seller_id,title=f'New message from @{db.session.get(Student,session["student_id"]).username}',body=body[:160],kind='message',link=url_for('conversation_view',conversation_id=conversation.id)))
+    db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
+
+@app.route('/api/inbox-state')
+@student_required
+def inbox_state():
+    sid=session['student_id']; count=Notification.query.filter_by(student_id=sid,is_read=False,kind='message').count()
+    unread=Notification.query.filter_by(student_id=sid,is_read=False).count()
+    return {'message_count': count, 'notification_count': unread}
+
+@app.route('/api/conversation/<int:conversation_id>/state')
+@student_required
+def conversation_state(conversation_id):
+    c=db.session.get(Conversation,conversation_id) or abort(404)
+    if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
+    messages=[{'id':m.id,'body':m.body,'sender_id':m.sender_id,'sender':m.sender.username,'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in c.messages]
+    other_id=c.seller_id if session['student_id']==c.buyer_id else c.buyer_id
+    state=typing_state.get(conversation_id)
+    typing=bool(state and state[0]!=session['student_id'] and (datetime.utcnow()-state[1]).total_seconds()<4)
+    return {'messages':messages,'typing':typing}
+
+@app.route('/api/conversation/<int:conversation_id>/typing', methods=['POST'])
+@student_required
+def conversation_typing(conversation_id):
+    c=db.session.get(Conversation,conversation_id) or abort(404)
+    if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
+    typing_state[conversation_id]=(session['student_id'],datetime.utcnow())
+    return {'ok':True}
+
+@app.route('/notifications')
+@student_required
+def notifications():
+    items=Notification.query.filter_by(student_id=session['student_id']).order_by(Notification.id.desc()).all()
+    Notification.query.filter_by(student_id=session['student_id'],is_read=False).update({'is_read':True},synchronize_session=False); db.session.commit()
+    return render_template('notifications.html', notifications=items)
+
+@app.route('/notifications/read', methods=['POST'])
+@student_required
+def notifications_read():
+    Notification.query.filter_by(student_id=session['student_id'],is_read=False).update({'is_read':True},synchronize_session=False); db.session.commit(); return {'ok':True}
+
+@app.route('/bookmarks')
+@student_required
+def bookmarks():
+    return redirect(url_for('favorites'))
+
+@app.route('/uploads/products/<path:filename>')
+def product_image(filename): return send_from_directory(PRODUCT_UPLOADS, filename)
+
+@app.route('/uploads/profiles/<path:filename>')
+def profile_image(filename): return send_from_directory(PROFILE_UPLOADS, filename)
+
+# Admin pages intentionally use a separate layout with no marketplace navigation.
+@app.route('/admin/login', methods=['GET', 'POST'])
+def admin_login():
+    if request.method == 'POST':
+        if request.form.get('username') == app.config['ADMIN_USERNAME'] and request.form.get('password') == app.config['ADMIN_PASSWORD']:
+            session.clear(); session['is_admin'] = True; return redirect(url_for('admin_dashboard'))
+        flash('Invalid administrator credentials.', 'danger')
+    return render_template('admin_login.html')
+
+@app.route('/admin/logout')
+@admin_required
+def admin_logout():
+    session.clear(); return redirect(url_for('admin_login'))
+
+@app.route('/admin')
+@admin_required
+def admin_dashboard():
+    return render_template('admin_dashboard.html', students=Student.query.order_by(Student.id.desc()).all(), listings=Listing.query.order_by(Listing.id.desc()).all())
+
+@app.route('/admin/categories', methods=['GET', 'POST'])
+@admin_required
+def admin_categories():
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        if not name or len(name) > 80:
+            flash('Enter a category name of 1–80 characters.', 'danger')
+        elif Category.query.filter(db.func.lower(Category.name) == name.lower()).first():
+            flash('That category already exists.', 'warning')
+        else:
+            db.session.add(Category(name=name)); db.session.commit(); flash('Category added. It is now available on the public marketplace and listing form.', 'success')
+        return redirect(url_for('admin_categories'))
+    return render_template('admin_categories.html', categories=Category.query.order_by(Category.name).all())
+
+@app.route('/admin/category/<int:category_id>/toggle', methods=['POST'])
+@admin_required
+def admin_category_toggle(category_id):
+    category = db.session.get(Category, category_id) or abort(404)
+    category.active = not category.active; db.session.commit()
+    flash(f'Category {category.name} is now {"visible" if category.active else "hidden"} to students.', 'success')
+    return redirect(url_for('admin_categories'))
+
+@app.route('/admin/student/<int:student_id>/<action>', methods=['POST'])
+@admin_required
+def admin_student_action(student_id, action):
+    student = db.session.get(Student, student_id) or abort(404)
+    if action not in {'suspend', 'restore'}: abort(404)
+    previous = student.status
+    student.status = 'approved' if action == 'restore' else 'suspended'
+    db.session.commit()
+    if action == 'suspend' and previous != 'suspended':
+        send_notice(student, 'Account suspended', 'An administrator has suspended your CampusLoop account. Posting and account access are disabled. Contact support if you believe this is an error.', security=True)
+    elif action == 'restore' and previous != 'approved':
+        send_notice(student, 'Account access restored', 'An administrator has restored access to your CampusLoop account. If you did not expect this change, contact support.', security=True)
+    flash(f'{student.username} status updated to {student.status}.', 'success')
+    return redirect(url_for('admin_dashboard'))
+
+@app.route('/admin/listing/<int:listing_id>/<action>', methods=['POST'])
+@admin_required
+def admin_listing_action(listing_id, action):
+    listing = db.session.get(Listing, listing_id) or abort(404)
+    if action not in {'approve', 'reject'}: abort(404)
+    if action == 'approve':
+        if listing.status != 'pending' or not listing.payment or listing.payment.status != 'paid':
+            flash('Only listings with a confirmed 2% M-PESA payment can be approved.', 'warning')
+            return redirect(url_for('admin_dashboard'))
+    reason = request.form.get('reason', '').strip()
+    if action == 'reject' and not reason:
+        flash('Please enter a rejection reason so the seller receives a useful explanation.', 'danger')
+        return redirect(url_for('admin_dashboard'))
+    previous = listing.status
+    listing.status = 'approved' if action == 'approve' else 'rejected'
+    db.session.commit()
+    if listing.status != previous and action == 'approve':
+        html = f'''<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#17342b"><div style="background:#123d31;color:#fff;padding:24px;border-radius:16px"><h2 style="margin:0">Listing approved</h2></div><div style="padding:26px"><p>Hello {listing.seller.full_name},</p><p>Great news — your listing has been approved and is now visible on CampusLoop.</p><p><strong>Title:</strong> {listing.title}</p><p>Thank you for using CampusLoop.</p><p>— CampusLoop Team</p></div></div>'''
+        send_email(listing.seller.email, f'CampusLoop listing approved: {listing.title}',
+                   f'Hello {listing.seller.full_name},\n\nYour listing "{listing.title}" has been approved and is now visible on CampusLoop.\n\n— CampusLoop Team', html)
+    elif listing.status != previous and action == 'reject':
+        html = f'''<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#3b2525"><div style="background:#8b2733;color:#fff;padding:24px;border-radius:16px"><h2 style="margin:0">Listing not approved</h2></div><div style="padding:26px"><p>Hello {listing.seller.full_name},</p><p>Your CampusLoop listing was not approved.</p><p><strong>Title:</strong> {listing.title}</p><div style="background:#fff4f4;border:1px solid #f1cccc;border-radius:12px;padding:16px"><strong>Reason for rejection</strong><p style="white-space:pre-wrap">{reason}</p></div><p>Please correct the issue and contact the CampusLoop administrators if you need clarification.</p><p>— CampusLoop Team</p></div></div>'''
+        send_email(listing.seller.email, f'CampusLoop listing rejected: {listing.title}',
+                   f'Hello {listing.seller.full_name},\n\nYour listing "{listing.title}" was not approved.\n\nReason for rejection:\n{reason}\n\nPlease correct the issue and contact the CampusLoop administrators if needed.\n\n— CampusLoop Team', html)
+    db.session.add(Notification(student_id=listing.seller_id, title=f'Listing {listing.status}', body=(f'Your listing “{listing.title}” was approved and is now live.' if action == 'approve' else f'Your listing “{listing.title}” was rejected. Reason: {reason}'), kind='listing', link=url_for('my_listings')))
+    db.session.commit()
+    flash(f'Listing updated: {listing.status}.', 'success')
+    return redirect(url_for('admin_dashboard'))
+
+@app.errorhandler(413)
+def too_large(_):
+    flash('The selected file is too large. The total request limit is 12 MB.', 'danger')
+    return redirect(request.referrer or url_for('home'))
+
+with app.app_context():
+    # Safe startup initialization: create missing tables, but never drop or reset data.
+    # Production uses DATABASE_URL (PostgreSQL on Render). SQLite is only a local fallback.
+    db.create_all()
+    inspector = inspect(db.engine)
+    tables = set(inspector.get_table_names())
+    if 'student' in tables:
+        student_columns = {col['name'] for col in inspector.get_columns('student')}
+        if 'profile_picture' not in student_columns:
+            with db.engine.begin() as conn:
+                conn.execute(db.text('ALTER TABLE student ADD COLUMN profile_picture VARCHAR(255)'))
+    # Student approval is no longer required: verified students can sign in directly.
+    # Existing records from older versions are migrated without deleting their history.
+    Student.query.filter(Student.status == 'pending').update({'status': 'approved'}, synchronize_session=False)
+    db.session.commit()
+    # Seed only initial categories; new categories are managed by the admin and displayed to students.
+    if Category.query.count() == 0:
+        db.session.add_all([Category(name=n) for n in ['Books & notes', 'Electronics', 'Clothing & shoes', 'Room essentials', 'Sports & hobbies', 'Other']])
+        db.session.commit()
+
+if __name__ == '__main__': app.run(debug=True)

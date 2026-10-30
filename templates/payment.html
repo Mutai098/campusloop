@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block title %}Pay listing fee | CampusLoop{% endblock %}
+{% block content %}
+<section class="narrow wide">
+  <div class="panel">
+    <p class="eyebrow">SECURE LISTING PAYMENT</p>
+    <h1>Complete your 2% listing fee</h1>
+    <p class="muted"><b>{{ listing.title }}</b> will only be submitted to the administrator after M-PESA confirms this payment.</p>
+    <div class="fee-note"><b>Amount: KSh {{ '{:,}'.format(payment.amount) }}</b><br>Calculated from 2% of your asking price of KSh {{ '%.2f'|format(listing.price) }}.</div>
+    <p><b>M-PESA number:</b> {{ payment.phone }}</p>
+    <div id="payment-status" class="alert warning">
+      {% if payment.status == 'paid' %}Payment confirmed. Your listing is pending admin review.
+      {% elif payment.status in ['failed','cancelled'] %}Payment was not completed. You can retry below.
+      {% else %}A payment prompt has been sent to your phone. Enter your M-PESA PIN to approve it. This page will update automatically.{% endif %}
+    </div>
+    {% if payment.status not in ['paid'] %}
+    <form method="post" action="{{ url_for('payment_retry', payment_id=payment.id) }}">
+      <button class="button primary full" type="submit">Send M-PESA prompt again</button>
+    </form>
+    {% endif %}
+    <p class="form-foot"><a href="{{ url_for('home') }}">Return to marketplace</a></p>
+  </div>
+</section>
+{% if payment.status not in ['paid'] %}
+<script>
+(function(){
+  const box = document.getElementById('payment-status');
+  const url = {{ url_for('payment_status', payment_id=payment.id)|tojson }};
+  let timer = setInterval(async function(){
+    try {
+      const r = await fetch(url, {headers:{'Accept':'application/json'}});
+      const data = await r.json();
+      if (data.status === 'paid') {
+        box.className = 'alert success';
+        box.textContent = 'Payment confirmed. Your listing is now pending administrator review.';
+        clearInterval(timer);
+        setTimeout(() => location.href = {{ url_for('home')|tojson }}, 1800);
+      } else if (data.status === 'failed' || data.status === 'cancelled') {
+        box.className = 'alert danger';
+        box.textContent = data.message || 'Payment was not completed. You can retry.';
+        clearInterval(timer);
+      }
+    } catch(e) {}
+  }, 3000);
+})();
+</script>
+{% endif %}
+{% endblock %}
