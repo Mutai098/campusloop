@@ -12,7 +12,7 @@ from werkzeug.utils import secure_filename
 from dotenv import load_dotenv
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from sqlalchemy import inspect
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -30,6 +30,8 @@ app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'change-this-campusloop-secre
 app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///' + str(INSTANCE_DIR / 'campusloop.db'))
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['MAX_CONTENT_LENGTH'] = 12 * 1024 * 1024
+# Student sessions expire after 30 minutes with no CampusLoop activity.
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(minutes=30)
 app.config['ADMIN_USERNAME'] = os.getenv('ADMIN_USERNAME', 'admin')
 app.config['ADMIN_PASSWORD'] = os.getenv('ADMIN_PASSWORD', 'ChangeMe123!')
 
@@ -412,6 +414,32 @@ def initiate_stk_push(payment):
     db.session.commit()
     return data
 
+@app.before_request
+def enforce_student_inactivity_timeout():
+    """Expire student sessions after 30 minutes without a CampusLoop request.
+
+    Activity on other Chrome tabs/sites does not keep the CampusLoop session alive;
+    only requests to CampusLoop refresh the inactivity timer.
+    """
+    sid = session.get('student_id')
+    if not sid:
+        return
+
+    now = datetime.utcnow()
+    last_activity_raw = session.get('last_activity')
+    if last_activity_raw:
+        try:
+            last_activity = datetime.fromisoformat(last_activity_raw)
+        except (TypeError, ValueError):
+            last_activity = now
+        if now - last_activity >= timedelta(minutes=30):
+            session.clear()
+            flash('Your session expired after 30 minutes of inactivity. Please sign in again.', 'warning')
+            return redirect(url_for('home'))
+
+    session.permanent = True
+    session['last_activity'] = now.isoformat()
+
 def generate_email_verification_token(student):
     serializer = URLSafeTimedSerializer(app.config['SECRET_KEY'])
     return serializer.dumps({'student_id': student.id, 'email': student.email}, salt='campusloop-email-verification')
@@ -565,7 +593,7 @@ def login():
                 flash('This account is suspended. Contact CampusLoop support if you believe this is a mistake.', 'danger'); return render_template('login.html')
             if not student.email_verified:
                 flash('Your account is not verified yet. Please click the verification link in your CampusLoop email, then sign in again.', 'warning'); return render_template('login.html')
-            session.clear(); session['student_id'] = student.id
+            session.clear(); session.permanent = True; session['student_id'] = student.id; session['last_activity'] = datetime.utcnow().isoformat()
             return redirect(url_for('home'))
         flash('Invalid username/email or password.', 'danger')
     return render_template('login.html')
