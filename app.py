@@ -142,10 +142,15 @@ def parse_specs_form(category):
 def spec_input_key(name):
     return re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')
 
+def listing_is_new(listing):
+    created = listing.created_at
+    if not created:
+        return False
+    return created >= (datetime.utcnow() - timedelta(hours=24))
 
 @app.context_processor
 def inject_market_helpers():
-    return {'category_specs': category_specs, 'category_tips': category_tips, 'spec_input_key': spec_input_key}
+    return {'category_specs': category_specs, 'category_tips': category_tips, 'spec_input_key': spec_input_key, 'listing_is_new': listing_is_new}
 
 @app.context_processor
 def inject_student_context():
@@ -477,7 +482,7 @@ def home():
     # New visitors see the welcome/entry page. Logged-in students go straight to the marketplace.
     if not session.get('student_id'):
         return render_template('welcome.html')
-    listings_query = Listing.query.filter_by(status='approved')
+    listings_query = Listing.query.filter(Listing.status.in_(['approved', 'pending']))
     # Students should browse other students' approved listings, not their own.
     current_student_id = session.get('student_id')
     if current_student_id:
@@ -811,7 +816,6 @@ def sell():
 
         if app.config['MPESA_BYPASS_STK']:
             payment.status = 'paid'; payment.result_code = 'TEST_BYPASS'; payment.result_description = 'Payment bypassed in local testing mode.'; listing.status = 'pending'; db.session.commit()
-            send_notice(student, 'Listing submitted for admin review', f'Your listing “{listing.title}” was submitted in TEST MODE. The KSh {fee:,} 2% listing fee was bypassed for testing. An administrator will review the listing next.')
             flash(f'Test payment bypassed. Your listing is now pending admin review (2% fee: KSh {fee:,}).', 'success')
             return redirect(url_for('home'))
         if not mpesa_configured():
@@ -920,26 +924,16 @@ def mpesa_callback():
             return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
         payment.listing.status = 'pending'
         db.session.commit()
-        send_notice(
-            payment.student,
-            'Listing fee paid',
-            f'Your KSh {payment.amount:,} listing fee was received (M-PESA receipt {payment.mpesa_receipt or "confirmed"}). Your item “{payment.listing.title}” is now pending administrator review.'
-        )
     else:
         payment.status = 'cancelled' if result_code in {'1032', '1037'} else 'failed'
         payment.listing.status = 'payment_failed'
         db.session.commit()
-        send_notice(
-            payment.student,
-            'Listing payment not completed',
-            f'The KSh {payment.amount:,} M-PESA listing fee for “{payment.listing.title}” was not completed. You can return to the payment page and retry.'
-        )
     return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
 
 @app.route('/listing/<int:listing_id>')
 def listing_detail(listing_id):
     listing = db.session.get(Listing, listing_id) or abort(404)
-    if listing.status != 'approved' and session.get('student_id') != listing.seller_id and not session.get('is_admin'):
+    if listing.status not in {'approved','pending'} and session.get('student_id') != listing.seller_id and not session.get('is_admin'):
         abort(404)
     if session.get('student_id') != listing.seller_id and not session.get('is_admin'):
         listing.views = (listing.views or 0) + 1
@@ -964,7 +958,7 @@ def favorites():
 @student_required
 def toggle_favorite(listing_id):
     listing = db.session.get(Listing, listing_id) or abort(404)
-    if listing.status != 'approved': abort(404)
+    if listing.status not in {'approved','pending'}: abort(404)
     existing = Bookmark.query.filter_by(student_id=session['student_id'], listing_id=listing.id).first()
     if existing:
         db.session.delete(existing); state='removed'
@@ -1027,7 +1021,7 @@ def delete_listing(listing_id):
 def mark_listing_sold(listing_id):
     listing=db.session.get(Listing, listing_id) or abort(404)
     if listing.seller_id != session['student_id']: abort(404)
-    if listing.status != 'approved': flash('Only a live marketplace listing can be marked as sold.', 'warning')
+    if listing.status not in {'approved','pending'}: flash('Only a live marketplace listing can be marked as sold.', 'warning')
     else: listing.status='sold'; db.session.commit(); flash('Listing marked as sold.', 'success')
     return redirect(url_for('my_listings'))
 
@@ -1356,29 +1350,41 @@ def admin_student_action(student_id, action):
 @admin_required
 def admin_listing_action(listing_id, action):
     listing = db.session.get(Listing, listing_id) or abort(404)
-    if action not in {'approve', 'reject'}: abort(404)
-    if action == 'approve':
-        if listing.status != 'pending' or not listing.payment or listing.payment.status != 'paid':
-            flash('Only listings with a confirmed 2% M-PESA payment can be approved.', 'warning')
-            return redirect(url_for('admin_dashboard'))
-    reason = request.form.get('reason', '').strip()
-    if action == 'reject' and not reason:
-        flash('Please enter a rejection reason so the seller receives a useful explanation.', 'danger')
-        return redirect(url_for('admin_dashboard'))
-    previous = listing.status
-    listing.status = 'approved' if action == 'approve' else 'rejected'
+    if action != 'remove':
+        abort(404)
+
+    # Removing a listing means the administrator rejected it. Send the student
+    # an email before deleting the listing and its related records.
+    title = listing.title
+    seller = listing.seller
+    seller_id = listing.seller_id
+    rejection_reason = request.form.get('reason', '').strip()
+    reason_text = rejection_reason or 'The listing did not meet CampusLoop marketplace requirements.'
+    if seller and seller.email:
+        send_notice(
+            seller,
+            'Listing rejected',
+            f'Your CampusLoop listing “{title}” was rejected and removed from the marketplace.\n\nReason: {reason_text}\n\nYou may contact the CampusLoop team if you need clarification.',
+        )
+
+    conversation_ids = [c.id for c in Conversation.query.filter_by(listing_id=listing.id).all()]
+    if conversation_ids:
+        Message.query.filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+        Conversation.query.filter(Conversation.id.in_(conversation_ids)).delete(synchronize_session=False)
+    Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+    Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+    Notification.query.filter(
+        Notification.student_id == seller_id,
+        Notification.kind == 'listing',
+        Notification.body.contains(title)
+    ).delete(synchronize_session=False)
+    for filename in (listing.image_names or '').split('|'):
+        if filename:
+            try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
+            except Exception: pass
+    db.session.delete(listing)
     db.session.commit()
-    if listing.status != previous and action == 'approve':
-        html = f'''<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#17342b"><div style="background:#123d31;color:#fff;padding:24px;border-radius:16px"><h2 style="margin:0">Listing approved</h2></div><div style="padding:26px"><p>Hello {listing.seller.full_name},</p><p>Great news — your listing has been approved and is now visible on CampusLoop.</p><p><strong>Title:</strong> {listing.title}</p><p>Thank you for using CampusLoop.</p><p>— CampusLoop Team</p></div></div>'''
-        send_email(listing.seller.email, f'CampusLoop listing approved: {listing.title}',
-                   f'Hello {listing.seller.full_name},\n\nYour listing "{listing.title}" has been approved and is now visible on CampusLoop.\n\n— CampusLoop Team', html)
-    elif listing.status != previous and action == 'reject':
-        html = f'''<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#3b2525"><div style="background:#8b2733;color:#fff;padding:24px;border-radius:16px"><h2 style="margin:0">Listing not approved</h2></div><div style="padding:26px"><p>Hello {listing.seller.full_name},</p><p>Your CampusLoop listing was not approved.</p><p><strong>Title:</strong> {listing.title}</p><div style="background:#fff4f4;border:1px solid #f1cccc;border-radius:12px;padding:16px"><strong>Reason for rejection</strong><p style="white-space:pre-wrap">{reason}</p></div><p>Please correct the issue and contact the CampusLoop administrators if you need clarification.</p><p>— CampusLoop Team</p></div></div>'''
-        send_email(listing.seller.email, f'CampusLoop listing rejected: {listing.title}',
-                   f'Hello {listing.seller.full_name},\n\nYour listing "{listing.title}" was not approved.\n\nReason for rejection:\n{reason}\n\nPlease correct the issue and contact the CampusLoop administrators if needed.\n\n— CampusLoop Team', html)
-    db.session.add(Notification(student_id=listing.seller_id, title=f'Listing {listing.status}', body=(f'Your listing “{listing.title}” was approved and is now live.' if action == 'approve' else f'Your listing “{listing.title}” was rejected. Reason: {reason}'), kind='listing', link=url_for('my_listings')))
-    db.session.commit()
-    flash(f'Listing updated: {listing.status}.', 'success')
+    flash(f'Listing “{title}” was rejected and permanently removed. The student was emailed.', 'success')
     return redirect(url_for('admin_dashboard'))
 
 @app.errorhandler(413)
