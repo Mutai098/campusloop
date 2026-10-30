@@ -76,3 +76,37 @@
   .marketplace-card{border-radius:17px}.marketplace-card .product-image{height:185px}.marketplace-card .product-body{padding:10px 11px 12px}.market-card-location{font-size:.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.market-card-title{font-size:.86rem}.market-card-price{font-size:1rem}.seller-mini{margin:8px 0}.seller-avatar{width:28px;height:28px}.seller-mini b{font-size:.68rem}.seller-mini small{font-size:.62rem}.card-actions-row{font-size:.62rem;gap:6px}.card-action{font-size:.62rem}.listing-detail-page{grid-template-columns:1fr;gap:0;margin-left:-12px;margin-right:-12px}.listing-detail-page .detail-gallery{grid-template-columns:1fr;gap:0}.listing-detail-page .detail-gallery img{border-radius:0;border:0;aspect-ratio:1/1.05}.listing-detail-page .detail-info{position:relative;border-radius:24px 24px 0 0;margin-top:-24px;z-index:2;padding:22px 17px 30px}.detail-contact-actions{gap:9px}.contact-button{min-height:49px}.detail-stats{justify-content:space-between}.spec-grid{grid-template-columns:1fr 1fr}.dynamic-specs-head{display:block}.dynamic-specs-head span{display:block;margin-top:4px}.fee-preview{margin-top:14px}
 }
 @media(max-width:380px){.marketplace-card .product-image{height:160px}.grid{gap:8px}.market-card-title{font-size:.78rem}.market-card-price{font-size:.92rem}.card-actions-row{gap:4px}.card-action{font-size:.56rem}}
+
+/* Compact two-column marketplace cards */
+.marketplace-media{position:relative}
+.marketplace-card .product-image{height:205px}.marketplace-card .product-image img{height:205px}
+.marketplace-fav-form{position:absolute;top:12px;right:12px;margin:0;z-index:3}
+.marketplace-fav{width:42px;height:42px;border-radius:50%;border:0;background:#f5f7f4e8;color:#607078;font-size:1.45rem;line-height:1;box-shadow:0 3px 12px #173d2d18}
+.marketplace-fav.saved{background:#14856c;color:#fff}
+.market-card-title-row{display:flex;align-items:center;gap:9px;min-width:0;margin:0 0 7px}
+.market-card-title-row .market-card-title{flex:1;min-width:0;margin:0}
+.market-card-title-row .negotiable-pill{flex:0 0 auto;white-space:nowrap}
+.marketplace-card .product-body{padding:11px 13px 12px}
+.marketplace-card .market-card-location{margin-bottom:5px}
+.marketplace-card .market-card-price{margin-bottom:4px}
+.marketplace-card .card-actions-row{margin-top:7px;padding-top:7px}
+@media(max-width:700px){
+  .marketplace-card .product-image{height:150px}.marketplace-card .product-image img{height:150px}
+  .marketplace-fav-form{top:9px;right:9px}
+  .marketplace-fav{width:36px;height:36px;font-size:1.25rem}
+  .marketplace-card .product-body{padding:9px 10px 10px}
+  .market-card-location{font-size:.64rem;margin-bottom:4px}
+  .market-card-title-row{gap:7px;margin-bottom:5px}
+  .market-card-title{font-size:.78rem;line-height:1.15}
+  .negotiable-pill{padding:4px 7px;font-size:.62rem;border-radius:8px}
+  .market-card-price{font-size:.94rem;margin-bottom:3px}
+  .marketplace-card .card-actions-row{font-size:.58rem;gap:5px;margin-top:5px;padding-top:5px}
+  .marketplace-card .card-action{font-size:.58rem}
+}
+@media(max-width:380px){
+  .marketplace-card .product-image{height:138px}.marketplace-card .product-image img{height:138px}
+  .marketplace-fav{width:34px;height:34px;font-size:1.15rem}
+  .market-card-title{font-size:.74rem}
+  .market-card-price{font-size:.88rem}
+  .marketplace-card .product-body{padding:8px 9px 9px}
+}
