@@ -88,6 +88,32 @@
 document.querySelectorAll('.alert').forEach(function(alert){window.setTimeout(function(){alert.classList.add('alert-hide');window.setTimeout(function(){alert.remove();},350);},3000);});
 {% if session.get('student_id') %}
 (function(){
+  const mobileNav=document.querySelector('.mobile-bottom-nav');
+  if(mobileNav){
+    let lastScrollY=window.scrollY;
+    let ticking=false;
+    function updateMobileNav(){
+      const currentY=window.scrollY;
+      const delta=currentY-lastScrollY;
+      if(Math.abs(delta)>=8){
+        if(currentY<=12 || delta<0){
+          mobileNav.classList.remove('nav-hidden');
+        }else if(delta>0){
+          mobileNav.classList.add('nav-hidden');
+        }
+        lastScrollY=currentY;
+      }
+      ticking=false;
+    }
+    window.addEventListener('scroll',function(){
+      if(!ticking){
+        window.requestAnimationFrame(updateMobileNav);
+        ticking=true;
+      }
+    },{passive:true});
+  }
+
+  const badge=document.getElementById('inboxBadge');
   const badge=document.getElementById('inboxBadge');
   const mobileBadge=document.getElementById('mobileInboxBadge');
   async function poll(){try{const r=await fetch('{{ url_for('inbox_state') }}',{cache:'no-store'});if(!r.ok)return;const d=await r.json();const count=d.message_count||0;[badge,mobileBadge].forEach(function(el){if(!el)return;el.textContent=count>99?'99+':count;el.classList.toggle('hidden',count<1);});}catch(e){}}

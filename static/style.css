@@ -54,7 +54,8 @@
   .desktop-nav{display:none!important}
   .mobile-profile-link{display:grid;place-items:center;margin-left:auto;width:40px;height:40px;border-radius:12px;background:var(--mint);color:var(--green);text-decoration:none}
   .mobile-profile-link svg{width:22px;height:22px}
-  .mobile-bottom-nav{position:fixed;display:flex;align-items:flex-end;left:0;right:0;bottom:0;height:72px;padding:5px max(7px,env(safe-area-inset-left)) max(5px,env(safe-area-inset-bottom));background:rgba(255,255,255,.97);border-top:1px solid var(--line);box-shadow:0 -8px 28px #173d2d0d;z-index:1000;backdrop-filter:blur(10px)}
+  .mobile-bottom-nav{position:fixed;display:flex;align-items:flex-end;left:0;right:0;bottom:0;height:72px;padding:5px max(7px,env(safe-area-inset-left)) max(5px,env(safe-area-inset-bottom));background:rgba(255,255,255,.97);border-top:1px solid var(--line);box-shadow:0 -8px 28px #173d2d0d;z-index:1000;backdrop-filter:blur(10px);transition:transform .24s ease,opacity .24s ease}
+  .mobile-bottom-nav.nav-hidden{transform:translateY(100%);opacity:0;pointer-events:none}
   .wrap{padding-bottom:28px}
   footer{padding-bottom:92px}
   .upload-heading{align-items:flex-start}
