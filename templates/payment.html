@@ -1,56 +1,27 @@
 {% extends 'base.html' %}
-{% block title %}Confirm listing payment | CampusLoop{% endblock %}
+{% block title %}Pay listing fee | CampusLoop{% endblock %}
 {% block content %}
 <section class="narrow wide">
-  <div class="panel payment-panel">
+  <div class="panel">
     <p class="eyebrow">SECURE LISTING PAYMENT</p>
-    <h1>Confirm your 2% listing fee</h1>
-    <p class="muted"><b>{{ listing.title }}</b> will be submitted to CampusLoop after Safaricom confirms the payment.</p>
+    <h1>Complete your 2% listing fee</h1>
+    <p class="muted"><b>{{ listing.title }}</b> will only be submitted to the administrator after M-PESA confirms this payment.</p>
     <div class="fee-note"><b>Amount: KSh {{ '{:,}'.format(payment.amount) }}</b><br>Calculated from 2% of your asking price of KSh {{ '%.2f'|format(listing.price) }}.</div>
     <p><b>M-PESA number:</b> {{ payment.phone }}</p>
-
-    <div id="payment-status" class="payment-waiting" aria-live="polite">
-      {% if payment.status == 'paid' %}
-        <div class="payment-result success">
-          <div class="payment-check">✓</div>
-          <h2>Payment confirmed</h2>
-          <p>Your payment has been received by CampusLoop. Your item is now in the marketplace and available for administrator review.</p>
-          <a class="button primary" href="{{ url_for('home') }}">View marketplace</a>
-        </div>
-      {% elif payment.status in ['failed','cancelled'] %}
-        <div class="payment-result failed">
-          <div class="payment-icon">!</div>
-          <h2>Payment not completed</h2>
-          <p>{{ payment.result_description or 'The payment was not completed. You can try again.' }}</p>
-        </div>
-      {% else %}
-        <div class="payment-result waiting">
-          <div class="payment-spinner" aria-hidden="true"></div>
-          <h2>Waiting for payment confirmation</h2>
-          <p>Check your phone and enter your M-PESA PIN. Please keep this page open while we wait for Safaricom to confirm your payment.</p>
-          <small>We will update this page automatically when the confirmation reaches CampusLoop.</small>
-        </div>
-      {% endif %}
+    <div id="payment-status" class="alert warning">
+      {% if payment.status == 'paid' %}Payment confirmed. Your listing is pending admin review.
+      {% elif payment.status in ['failed','cancelled'] %}Payment was not completed. You can retry below.
+      {% else %}A payment prompt has been sent to your phone. Enter your M-PESA PIN to approve it. This page will update automatically.{% endif %}
     </div>
-
     {% if payment.status not in ['paid'] %}
-    <form method="post" action="{{ url_for('payment_retry', payment_id=payment.id) }}" class="payment-retry-form">
-      <button class="button light full" type="submit">Send M-PESA prompt again</button>
+    <form method="post" action="{{ url_for('payment_retry', payment_id=payment.id) }}">
+      <button class="button primary full" type="submit">Send M-PESA prompt again</button>
     </form>
     {% endif %}
     <p class="form-foot"><a href="{{ url_for('home') }}">Return to marketplace</a></p>
   </div>
 </section>
-
-<style>
-.payment-result{text-align:center;padding:28px 18px;border-radius:20px;background:#f7faf8;border:1px solid #e3ece8}
-.payment-result h2{margin:12px 0 8px}.payment-result p{max-width:520px;margin:0 auto 14px;line-height:1.65}.payment-result small{display:block;color:#718078;margin-top:10px}
-.payment-check,.payment-icon{width:66px;height:66px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:36px;font-weight:800;background:#dff6ed;color:#16866d}
-.payment-icon{background:#fff0ee;color:#c34f43}.payment-spinner{width:54px;height:54px;margin:0 auto 16px;border:5px solid #dceae5;border-top-color:#16866d;border-radius:50%;animation:payment-spin 0.9s linear infinite}
-.payment-waiting{margin-top:22px}.payment-retry-form{margin-top:14px}@keyframes payment-spin{to{transform:rotate(360deg)}}
-</style>
-
-{% if payment.status not in ['paid','failed','cancelled'] %}
+{% if payment.status not in ['paid'] %}
 <script>
 (function(){
   const box = document.getElementById('payment-status');
@@ -60,14 +31,17 @@
       const r = await fetch(url, {headers:{'Accept':'application/json'}});
       const data = await r.json();
       if (data.status === 'paid') {
+        box.className = 'alert success';
+        box.textContent = 'Payment confirmed. Your listing is now pending administrator review.';
         clearInterval(timer);
-        box.innerHTML = '<div class="payment-result success"><div class="payment-check">✓</div><h2>Payment confirmed</h2><p>Your payment has been received by CampusLoop. Your item is now in the marketplace and available for administrator review.</p><a class="button primary" href="' + {{ url_for('home')|tojson }} + '">View marketplace</a></div>';
+        setTimeout(() => location.href = {{ url_for('home')|tojson }}, 1800);
       } else if (data.status === 'failed' || data.status === 'cancelled') {
+        box.className = 'alert danger';
+        box.textContent = data.message || 'Payment was not completed. You can retry.';
         clearInterval(timer);
-        box.innerHTML = '<div class="payment-result failed"><div class="payment-icon">!</div><h2>Payment not completed</h2><p>' + (data.message || 'The payment was not completed. You can try again.') + '</p></div>';
       }
     } catch(e) {}
-  }, 2500);
+  }, 3000);
 })();
 </script>
 {% endif %}

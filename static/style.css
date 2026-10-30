@@ -139,9 +139,3 @@
   body{padding-bottom:calc(82px + env(safe-area-inset-bottom))}
   footer{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 }
-
-/* Fresh listing marker: visible for the first 24 hours only. */
-.new-badge{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px;border-radius:999px;background:#e2f7ef;color:#137a64;font-size:10px;font-weight:800;letter-spacing:.08em;line-height:1;margin:0 0 0 8px;vertical-align:middle}
-.marketplace-media{position:relative}
-.marketplace-media>.new-badge{position:absolute;left:10px;top:10px;z-index:3;margin:0;box-shadow:0 3px 10px rgba(17,75,61,.12)}
-@media(max-width:700px){.marketplace-media>.new-badge{left:8px;top:8px;padding:4px 7px;font-size:9px}}
