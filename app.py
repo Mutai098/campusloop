@@ -11,6 +11,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from dotenv import load_dotenv
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+from markupsafe import escape
 import re
 from datetime import datetime, timedelta
 from sqlalchemy import inspect
@@ -281,8 +282,8 @@ def save_upload(file, destination):
     file.save(destination / name)
     return name
 
-def send_email(to, subject, body, html_body=None):
-    """Send transactional email through Brevo's HTTP API. SMTP is intentionally not used."""
+def send_email(to, subject, body, html_body=None, attachments=None):
+    """Send transactional email through Brevo's HTTP API. Supports optional attachments."""
     if not to:
         return False
     api_key = app.config['BREVO_API_KEY']
@@ -299,6 +300,11 @@ def send_email(to, subject, body, html_body=None):
         'textContent': body,
         'htmlContent': html,
     }
+    if attachments:
+        payload['attachment'] = []
+        for item in attachments:
+            entry = {'name': item['name'], 'content': item['content']}
+            payload['attachment'].append(entry)
     try:
         response = requests.post(
             'https://api.brevo.com/v3/smtp/email',
@@ -1141,6 +1147,61 @@ def admin_logout():
 @admin_required
 def admin_dashboard():
     return render_template('admin_dashboard.html', students=Student.query.order_by(Student.id.desc()).all(), listings=Listing.query.order_by(Listing.id.desc()).all())
+
+@app.route('/admin/communication', methods=['GET', 'POST'])
+@admin_required
+def admin_communication():
+    students = Student.query.filter(Student.email.isnot(None), Student.email != '').order_by(Student.full_name.asc()).all()
+    if request.method == 'POST':
+        subject = request.form.get('subject', '').strip()
+        body = request.form.get('body', '').strip()
+        recipients = [x.strip().lower() for x in request.form.getlist('recipients') if x.strip()]
+        if not subject or not body:
+            flash('Subject and message body are required.', 'danger')
+            return render_template('admin_communication.html', students=students, selected_recipients=recipients, subject=subject, body=body)
+        if not recipients:
+            flash('Select at least one student to receive the email.', 'danger')
+            return render_template('admin_communication.html', students=students, selected_recipients=recipients, subject=subject, body=body)
+        if len(subject) > 200:
+            flash('Subject is too long.', 'danger')
+            return render_template('admin_communication.html', students=students, selected_recipients=recipients, subject=subject, body=body)
+
+        max_total = 10 * 1024 * 1024
+        total = 0
+        attachments = []
+        inline_html = ''
+        files = [f for f in request.files.getlist('attachments') if f and f.filename]
+        for index, file in enumerate(files, start=1):
+            raw = file.read()
+            total += len(raw)
+            if total > max_total:
+                flash('Attachments are too large. Please keep the total size at 10 MB or less.', 'danger')
+                return render_template('admin_communication.html', students=students, selected_recipients=recipients, subject=subject, body=body)
+            name = secure_filename(file.filename) or f'attachment-{index}'
+            mime = (file.mimetype or '').lower()
+            is_image = mime.startswith('image/') or name.rsplit('.', 1)[-1].lower() in {'jpg','jpeg','png','gif','webp'}
+            content = base64.b64encode(raw).decode('ascii')
+            attachments.append({'name': name, 'content': content})
+            if is_image:
+                inline_html += f'<div style="margin:14px 0;padding:10px 12px;background:#f5f8f6;border-radius:10px"><strong>Photo attached:</strong> {escape(name)}</div>'
+
+        signature = "\n\nKind regards,\nCampusLoop Team"
+        final_body = body + signature
+        safe_body = escape(body).replace('\n', '<br>')
+        html = f'''<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto;color:#17342b;line-height:1.6"><div style="background:#123d31;color:#fff;padding:22px 24px;border-radius:16px 16px 0 0"><h2 style="margin:0">CampusLoop</h2></div><div style="padding:24px;background:#fff;border:1px solid #e6ece9;border-top:0;border-radius:0 0 16px 16px"><div>{safe_body}</div>{inline_html}<p style="margin-top:28px">Kind regards,<br><strong>CampusLoop Team</strong></p></div></div>'''
+        sent = 0
+        failed = 0
+        for recipient in recipients:
+            if send_email(recipient, subject, final_body, html, attachments=attachments):
+                sent += 1
+            else:
+                failed += 1
+        if sent:
+            flash(f'Communication sent successfully to {sent} recipient(s).' + (f' {failed} email(s) could not be delivered.' if failed else ''), 'success' if not failed else 'warning')
+        else:
+            flash('The email could not be delivered. Check your Brevo configuration and try again.', 'danger')
+        return redirect(url_for('admin_communication'))
+    return render_template('admin_communication.html', students=students, selected_recipients=[], subject='', body='')
 
 @app.route('/admin/contact', methods=['GET', 'POST'])
 @admin_required

@@ -1,0 +1,55 @@
+{% extends 'admin_base.html' %}
+{% block title %}Communication | CampusLoop{% endblock %}
+{% block content %}
+<div class="admin-head">
+  <div>
+    <p class="eyebrow">CAMPUSLOOP COMMUNICATION</p>
+    <h1>Send an email</h1>
+    <p class="muted">Send a normal email to one or more students. Subject and message are required. Photos can appear inside the email; documents are included as downloadable attachments.</p>
+  </div>
+  <div class="manager-actions"><a class="button light" href="{{ url_for('admin_dashboard') }}">Back to overview</a></div>
+</div>
+
+<section class="admin-card" style="max-width:900px">
+  <form method="post" enctype="multipart/form-data">
+    <label><b>Recipients</b></label>
+    <div style="display:flex;gap:10px;align-items:center;margin:8px 0 12px;flex-wrap:wrap">
+      <button type="button" class="button light" onclick="selectAllRecipients(true)">Select all</button>
+      <button type="button" class="button light" onclick="selectAllRecipients(false)">Clear all</button>
+      <span class="muted" id="recipient-count">0 selected</span>
+    </div>
+    <div style="border:1px solid #dfe8e4;border-radius:14px;padding:12px;max-height:260px;overflow:auto;margin-bottom:20px">
+      {% for s in students %}
+      <label style="display:flex;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid #eef2f0">
+        <input class="recipient-check" type="checkbox" name="recipients" value="{{ s.email }}" {% if s.email in selected_recipients %}checked{% endif %}>
+        <span><b>{{ s.full_name }}</b><small style="display:block;color:#6b7a74">{{ s.email }}</small></span>
+      </label>
+      {% else %}<p class="muted">No student accounts with email addresses are available.</p>{% endfor %}
+    </div>
+
+    <label for="subject"><b>Subject *</b></label>
+    <input id="subject" name="subject" maxlength="200" required value="{{ subject or '' }}" placeholder="Enter the email subject">
+
+    <label for="body" style="margin-top:16px"><b>Message *</b></label>
+    <textarea id="body" name="body" rows="12" required placeholder="Write your message here...">{{ body or '' }}</textarea>
+    <p class="muted" style="margin-top:6px">The email will automatically end with: <b>Kind regards, CampusLoop Team</b></p>
+
+    <label for="attachments" style="margin-top:16px"><b>Files (optional)</b></label>
+    <input id="attachments" name="attachments" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">
+    <p class="muted" style="margin-top:6px">Images are shown as photos in the email. PDFs and other documents are attached so recipients can download them. Total attachments: up to 10 MB.</p>
+    <div id="file-list" class="muted" style="margin:8px 0 18px"></div>
+
+    <button class="button" type="submit">Send email</button>
+  </form>
+</section>
+<script>
+function selectAllRecipients(value){document.querySelectorAll('.recipient-check').forEach(x=>x.checked=value); updateRecipientCount();}
+function updateRecipientCount(){document.getElementById('recipient-count').textContent=document.querySelectorAll('.recipient-check:checked').length+' selected';}
+document.querySelectorAll('.recipient-check').forEach(x=>x.addEventListener('change',updateRecipientCount));
+updateRecipientCount();
+document.getElementById('attachments').addEventListener('change', function(){
+  const list=[...this.files];
+  document.getElementById('file-list').textContent=list.length ? list.map(f=>f.name+' ('+Math.round(f.size/1024)+' KB)').join(' · ') : '';
+});
+</script>
+{% endblock %}
