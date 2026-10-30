@@ -9,7 +9,7 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="{{ url_for('home') }}"><span class="brand-mark">C</span> CampusLoop</a>
+  <a class="brand" href="{{ url_for('home') }}"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3.75A2.25 2.25 0 0 1 8.25 1.5h7.5A2.25 2.25 0 0 1 18 3.75V22l-6-3.75L6 22V3.75Z"></path></svg></span> CampusLoop</a>
   {% if session.get('student_id') %}
   <a class="mobile-profile-link" href="{{ url_for('profile') }}" aria-label="My Profile" title="My Profile">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20c.7-3.3 2.8-5 6.5-5s5.8 1.7 6.5 5"></path></svg>
