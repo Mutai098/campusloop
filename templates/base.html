@@ -40,6 +40,9 @@
   <div>CampusLoop · A marketplace for your campus community</div>
   {% if session.get('student_id') %}
   <div class="footer-links">
+    <a href="{{ url_for('contact_us') }}">Contact us</a>
+    <a href="{{ url_for('notifications') }}">Notifications{% if notification_unread_count %} <span class="nav-badge">{{ notification_unread_count if notification_unread_count < 100 else '99+' }}</span>{% endif %}</a>
+    <a href="{{ url_for('profile') }}">My Profile</a>
     <a href="{{ url_for('report_problem') }}">Report a problem</a>
     <a href="{{ url_for('profile') }}#account-security">Account security</a>
   </div>

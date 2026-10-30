@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Contact us | CampusLoop{% endblock %}
+{% block content %}
+<section class="auth-card contact-card">
+  <p class="eyebrow">CAMPUSLOOP SUPPORT</p>
+  <h1>Contact us</h1>
+  <p class="muted">Need help with your account, a listing, a payment, or something else? Reach the CampusLoop team using the details below.</p>
+  {% if contact and (contact.support_phone or contact.support_email) %}
+    <div class="contact-options">
+      {% if contact.support_phone %}<a class="contact-option" href="tel:{{ contact.support_phone|replace(' ','')|replace('-','') }}"><span>Phone</span><b>{{ contact.support_phone }}</b></a>{% endif %}
+      {% if contact.support_email %}<a class="contact-option" href="mailto:{{ contact.support_email }}"><span>Email</span><b>{{ contact.support_email }}</b></a>{% endif %}
+    </div>
+  {% else %}
+    <div class="empty-state"><b>Contact details are being updated.</b><p class="muted">Please check back shortly.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

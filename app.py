@@ -152,6 +152,8 @@ def inject_student_context():
         'nav_student': student,
         'student_can_post': bool(student and student.status == 'approved' and student.email_verified and student.phone_verified),
         'inbox_unread_count': Notification.query.filter_by(student_id=session.get('student_id'), is_read=False, kind='message').count() if session.get('student_id') else 0,
+        'notification_unread_count': Notification.query.filter_by(student_id=session.get('student_id'), is_read=False).count() if session.get('student_id') else 0,
+        'site_contact': SiteSetting.query.first() if 'SiteSetting' in globals() else None,
     }
 
 class Student(db.Model):
@@ -246,6 +248,12 @@ class Message(db.Model):
     body = db.Column(db.Text, nullable=False)
     created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
     sender = db.relationship('Student', backref='messages')
+
+class SiteSetting(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    support_phone = db.Column(db.String(80), nullable=True)
+    support_email = db.Column(db.String(160), nullable=True)
+    updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now(), nullable=False)
 
 class Notification(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -1079,6 +1087,12 @@ def product_image(filename): return send_from_directory(PRODUCT_UPLOADS, filenam
 @app.route('/uploads/profiles/<path:filename>')
 def profile_image(filename): return send_from_directory(PROFILE_UPLOADS, filename)
 
+@app.route('/contact-us')
+@student_required
+def contact_us():
+    contact = SiteSetting.query.first()
+    return render_template('contact_us.html', contact=contact)
+
 # Admin pages intentionally use a separate layout with no marketplace navigation.
 @app.route('/admin/login', methods=['GET', 'POST'])
 def admin_login():
@@ -1097,6 +1111,33 @@ def admin_logout():
 @admin_required
 def admin_dashboard():
     return render_template('admin_dashboard.html', students=Student.query.order_by(Student.id.desc()).all(), listings=Listing.query.order_by(Listing.id.desc()).all())
+
+@app.route('/admin/contact', methods=['GET', 'POST'])
+@admin_required
+def admin_contact():
+    contact = SiteSetting.query.first()
+    if not contact:
+        contact = SiteSetting()
+        db.session.add(contact)
+        db.session.flush()
+    if request.method == 'POST':
+        phone = request.form.get('support_phone', '').strip()
+        email = request.form.get('support_email', '').strip().lower()
+        if len(phone) > 80:
+            flash('Phone number is too long.', 'danger')
+            return redirect(url_for('admin_contact'))
+        if len(email) > 160:
+            flash('Email address is too long.', 'danger')
+            return redirect(url_for('admin_contact'))
+        if email and ('@' not in email or ' ' in email):
+            flash('Please enter a valid support email address.', 'danger')
+            return redirect(url_for('admin_contact'))
+        contact.support_phone = phone or None
+        contact.support_email = email or None
+        db.session.commit()
+        flash('Contact details updated. Students will now see the new details.', 'success')
+        return redirect(url_for('admin_contact'))
+    return render_template('admin_contact.html', contact=contact)
 
 @app.route('/admin/categories', methods=['GET', 'POST'])
 @admin_required
@@ -1231,6 +1272,9 @@ with app.app_context():
     # Safe startup initialization: create missing tables and add only missing columns.
     # Never drop, reset or replace production data.
     db.create_all()
+    if SiteSetting.query.first() is None:
+        db.session.add(SiteSetting())
+        db.session.commit()
     inspector = inspect(db.engine)
     tables = set(inspector.get_table_names())
 

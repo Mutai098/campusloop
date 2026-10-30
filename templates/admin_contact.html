@@ -1,0 +1,12 @@
+{% extends 'admin_base.html' %}
+{% block title %}Contact details | CampusLoop Admin{% endblock %}
+{% block content %}
+<div class="admin-head"><div><p class="eyebrow">STUDENT SUPPORT</p><h1>Contact us</h1><p class="muted">Set the phone number and email address students should use when they need CampusLoop support.</p></div></div>
+<section class="admin-card">
+  <form method="post" class="admin-form">
+    <label>Support phone number<input name="support_phone" value="{{ contact.support_phone or '' }}" placeholder="e.g. 0712 345 678"></label>
+    <label>Support email<input type="email" name="support_email" value="{{ contact.support_email or '' }}" placeholder="e.g. support@campusloop.co.ke"></label>
+    <div class="form-actions"><button class="button primary" type="submit">Save contact details</button></div>
+  </form>
+</section>
+{% endblock %}
