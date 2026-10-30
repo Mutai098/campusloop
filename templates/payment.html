@@ -5,7 +5,7 @@
   <div class="panel payment-panel">
     <p class="eyebrow">SECURE LISTING PAYMENT</p>
     <h1>Confirm your 2% listing fee</h1>
-    <p class="muted"><b>{{ listing.title }}</b> will be submitted to CampusLoop after Safaricom confirms the payment.</p>
+    <p class="muted"><b>{{ listing.title }}</b> will go live in the CampusLoop marketplace after Safaricom confirms the payment.</p>
     <div class="fee-note"><b>Amount: KSh {{ '{:,}'.format(payment.amount) }}</b><br>Calculated from 2% of your asking price of KSh {{ '%.2f'|format(listing.price) }}.</div>
     <p><b>M-PESA number:</b> {{ payment.phone }}</p>
 
@@ -14,7 +14,7 @@
         <div class="payment-result success">
           <div class="payment-check">✓</div>
           <h2>Payment confirmed</h2>
-          <p>Your payment has been received by CampusLoop. Your item is now in the marketplace and available for administrator review.</p>
+          <p>Your payment has been received by CampusLoop. Your item is now live in the marketplace.</p>
           <a class="button primary" href="{{ url_for('home') }}">View marketplace</a>
         </div>
       {% elif payment.status in ['failed','cancelled'] %}
@@ -61,7 +61,7 @@
       const data = await r.json();
       if (data.status === 'paid') {
         clearInterval(timer);
-        box.innerHTML = '<div class="payment-result success"><div class="payment-check">✓</div><h2>Payment confirmed</h2><p>Your payment has been received by CampusLoop. Your item is now in the marketplace and available for administrator review.</p><a class="button primary" href="' + {{ url_for('home')|tojson }} + '">View marketplace</a></div>';
+        box.innerHTML = '<div class="payment-result success"><div class="payment-check">✓</div><h2>Payment confirmed</h2><p>Your payment has been received by CampusLoop. Your item is now live in the marketplace.</p><a class="button primary" href="' + {{ url_for('home')|tojson }} + '">View marketplace</a></div>';
       } else if (data.status === 'failed' || data.status === 'cancelled') {
         clearInterval(timer);
         box.innerHTML = '<div class="payment-result failed"><div class="payment-icon">!</div><h2>Payment not completed</h2><p>' + (data.message || 'The payment was not completed. You can try again.') + '</p></div>';

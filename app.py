@@ -143,10 +143,11 @@ def spec_input_key(name):
     return re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')
 
 def listing_is_new(listing):
+    now = datetime.utcnow()
+    if getattr(listing, 'new_until', None):
+        return listing.new_until > now
     created = listing.created_at
-    if not created:
-        return False
-    return created >= (datetime.utcnow() - timedelta(hours=24))
+    return bool(created and created >= (now - timedelta(hours=24)))
 
 @app.context_processor
 def inject_market_helpers():
@@ -206,6 +207,7 @@ class Listing(db.Model):
     specifications = db.Column(db.Text, nullable=True)
     views = db.Column(db.Integer, default=0, nullable=False)
     created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    new_until = db.Column(db.DateTime, nullable=True)
     status = db.Column(db.String(30), default='pending')
     seller = db.relationship('Student', backref='listings')
 
@@ -482,7 +484,7 @@ def home():
     # New visitors see the welcome/entry page. Logged-in students go straight to the marketplace.
     if not session.get('student_id'):
         return render_template('welcome.html')
-    listings_query = Listing.query.filter(Listing.status.in_(['approved', 'pending']))
+    listings_query = Listing.query.filter(Listing.status == 'approved')
     # Students should browse other students' approved listings, not their own.
     current_student_id = session.get('student_id')
     if current_student_id:
@@ -823,8 +825,8 @@ def sell():
         db.session.add(payment); db.session.commit()
 
         if app.config['MPESA_BYPASS_STK']:
-            payment.status = 'paid'; payment.result_code = 'TEST_BYPASS'; payment.result_description = 'Payment bypassed in local testing mode.'; listing.status = 'pending'; db.session.commit()
-            flash(f'Test payment bypassed. Your listing is now pending admin review (2% fee: KSh {fee:,}).', 'success')
+            payment.status = 'paid'; payment.result_code = 'TEST_BYPASS'; payment.result_description = 'Payment bypassed in local testing mode.'; listing.status = 'approved'; listing.new_until = datetime.utcnow() + timedelta(hours=24); db.session.commit()
+            flash(f'Test payment bypassed. Your listing is now live in the marketplace (2% fee: KSh {fee:,}).', 'success')
             return redirect(url_for('home'))
         if not mpesa_configured():
             payment.status = 'failed'; payment.result_description = 'M-PESA is not configured.'; db.session.commit()
@@ -837,7 +839,7 @@ def sell():
             payment.status = 'failed'; payment.result_description = str(exc)[:255]; db.session.commit()
             flash('We could not start the M-PESA STK Push. Check the phone number and Daraja configuration, then retry.', 'danger')
             return redirect(url_for('payment_page', payment_id=payment.id))
-        flash(f'M-PESA payment prompt sent to {phone}. Approve KSh {fee:,} on your phone to submit the listing for admin review.', 'success')
+        flash(f'M-PESA payment prompt sent to {phone}. Approve KSh {fee:,} on your phone to publish your listing.', 'success')
         return redirect(url_for('payment_page', payment_id=payment.id))
     return render_template('sell.html', categories=categories, locations=locations)
 
@@ -869,8 +871,8 @@ def payment_retry(payment_id):
     payment = db.session.get(Payment, payment_id) or abort(404)
     if payment.student_id != session['student_id']:
         abort(404)
-    if payment.status == 'paid' or payment.listing.status == 'pending':
-        flash('This listing has already been paid and submitted for admin review.', 'success')
+    if payment.status == 'paid' or payment.listing.status == 'approved':
+        flash('This listing has already been paid and is live in the marketplace.', 'success')
         return redirect(url_for('payment_page', payment_id=payment.id))
     if payment.listing.status == 'rejected':
         flash('This listing was rejected and cannot be paid again.', 'warning')
@@ -930,7 +932,8 @@ def mpesa_callback():
             payment.result_description = 'Payment received after the listing had already been closed by an administrator.'
             db.session.commit()
             return {'ResultCode': 0, 'ResultDesc': 'Accepted'}, 200
-        payment.listing.status = 'pending'
+        payment.listing.status = 'approved'
+        payment.listing.new_until = datetime.utcnow() + timedelta(hours=24)
         db.session.commit()
     else:
         payment.status = 'cancelled' if result_code in {'1032', '1037'} else 'failed'
@@ -941,7 +944,7 @@ def mpesa_callback():
 @app.route('/listing/<int:listing_id>')
 def listing_detail(listing_id):
     listing = db.session.get(Listing, listing_id) or abort(404)
-    if listing.status not in {'approved','pending'} and session.get('student_id') != listing.seller_id and not session.get('is_admin'):
+    if listing.status != 'approved' and session.get('student_id') != listing.seller_id and not session.get('is_admin'):
         abort(404)
     if session.get('student_id') != listing.seller_id and not session.get('is_admin'):
         listing.views = (listing.views or 0) + 1
@@ -966,7 +969,7 @@ def favorites():
 @student_required
 def toggle_favorite(listing_id):
     listing = db.session.get(Listing, listing_id) or abort(404)
-    if listing.status not in {'approved','pending'}: abort(404)
+    if listing.status != 'approved': abort(404)
     existing = Bookmark.query.filter_by(student_id=session['student_id'], listing_id=listing.id).first()
     if existing:
         db.session.delete(existing); state='removed'
@@ -986,8 +989,8 @@ def my_listings():
 def edit_listing(listing_id):
     listing = db.session.get(Listing, listing_id) or abort(404)
     if listing.seller_id != session['student_id']: abort(404)
-    if listing.status not in {'payment_pending', 'payment_failed', 'pending'}:
-        flash('Only listings waiting for payment or admin review can be edited.', 'warning'); return redirect(url_for('my_listings'))
+    if listing.status not in {'payment_pending', 'payment_failed'}:
+        flash('Once payment is successful, listings cannot be edited.', 'warning'); return redirect(url_for('my_listings'))
     categories = Category.query.filter_by(active=True).order_by(Category.name).all()
     locations = Location.query.filter_by(active=True).order_by(Location.name).all()
     category = Category.query.filter_by(name=listing.category).first()
@@ -1014,14 +1017,33 @@ def edit_listing(listing_id):
     except Exception: existing_specs={}
     return render_template('edit_listing.html', listing=listing, categories=categories, locations=locations, category=category, existing_specs=existing_specs)
 
+def permanently_delete_listing(listing):
+    conversation_ids = [c.id for c in Conversation.query.filter_by(listing_id=listing.id).all()]
+    if conversation_ids:
+        Message.query.filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+        Conversation.query.filter(Conversation.id.in_(conversation_ids)).delete(synchronize_session=False)
+    Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+    Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+    Notification.query.filter(
+        Notification.student_id == listing.seller_id,
+        Notification.kind == 'listing',
+        Notification.body.contains(listing.title)
+    ).delete(synchronize_session=False)
+    for filename in (listing.image_names or '').split('|'):
+        if filename:
+            try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
+            except Exception: pass
+    db.session.delete(listing)
+
 @app.route('/listing/<int:listing_id>/delete', methods=['POST'])
 @student_required
 def delete_listing(listing_id):
     listing=db.session.get(Listing, listing_id) or abort(404)
     if listing.seller_id != session['student_id']: abort(404)
-    if listing.status == 'sold':
-        flash('A sold listing is kept in your history.', 'warning'); return redirect(url_for('my_listings'))
-    listing.status='deleted'; db.session.commit(); flash('Listing removed. Its history has been kept in your account.', 'success')
+    title = listing.title
+    permanently_delete_listing(listing)
+    db.session.commit()
+    flash(f'Listing “{title}” was permanently deleted.', 'success')
     return redirect(url_for('my_listings'))
 
 @app.route('/listing/<int:listing_id>/sold', methods=['POST'])
@@ -1029,8 +1051,24 @@ def delete_listing(listing_id):
 def mark_listing_sold(listing_id):
     listing=db.session.get(Listing, listing_id) or abort(404)
     if listing.seller_id != session['student_id']: abort(404)
-    if listing.status not in {'approved','pending'}: flash('Only a live marketplace listing can be marked as sold.', 'warning')
-    else: listing.status='sold'; db.session.commit(); flash('Listing marked as sold.', 'success')
+    if listing.status != 'approved':
+        flash('Only an active marketplace listing can be marked as sold.', 'warning')
+    else:
+        listing.status='sold'; db.session.commit(); flash('Listing marked as sold.', 'success')
+    return redirect(url_for('my_listings'))
+
+@app.route('/listing/<int:listing_id>/available', methods=['POST'])
+@student_required
+def mark_listing_available(listing_id):
+    listing=db.session.get(Listing, listing_id) or abort(404)
+    if listing.seller_id != session['student_id']: abort(404)
+    if listing.status != 'sold':
+        flash('Only a sold listing can be marked as available again.', 'warning')
+    else:
+        listing.status='approved'
+        listing.new_until = datetime.utcnow()  # Reactivated listings never become NEW again.
+        db.session.commit()
+        flash('Listing is available again. No new listing fee was charged.', 'success')
     return redirect(url_for('my_listings'))
 
 @app.route('/inbox')
@@ -1358,42 +1396,32 @@ def admin_student_action(student_id, action):
 @admin_required
 def admin_listing_action(listing_id, action):
     listing = db.session.get(Listing, listing_id) or abort(404)
-    if action != 'remove':
-        abort(404)
-
-    # Removing a listing means the administrator rejected it. Send the student
-    # an email before deleting the listing and its related records.
     title = listing.title
     seller = listing.seller
-    seller_id = listing.seller_id
-    rejection_reason = request.form.get('reason', '').strip()
-    reason_text = rejection_reason or 'The listing did not meet CampusLoop marketplace requirements.'
-    if seller and seller.email:
-        send_notice(
-            seller,
-            'Listing rejected',
-            f'Your CampusLoop listing “{title}” was rejected and removed from the marketplace.\n\nReason: {reason_text}\n\nYou may contact the CampusLoop team if you need clarification.',
-        )
+    if action == 'reject':
+        if listing.status == 'rejected':
+            flash('This listing is already rejected.', 'warning')
+            return redirect(url_for('admin_dashboard'))
+        if seller and seller.email:
+            rejection_reason = request.form.get('reason', '').strip()
+            reason_text = rejection_reason or 'The listing did not meet CampusLoop marketplace requirements.'
+            send_notice(
+                seller,
+                'Listing rejected',
+                f'Your CampusLoop listing “{title}” was rejected and is no longer visible in the marketplace.\n\nReason: {reason_text}\n\nYou may delete the rejected listing from My Listings or contact the CampusLoop team if you need clarification.',
+            )
+        listing.status = 'rejected'
+        db.session.commit()
+        flash(f'Listing “{title}” was rejected. The student was emailed.', 'success')
+        return redirect(url_for('admin_dashboard'))
 
-    conversation_ids = [c.id for c in Conversation.query.filter_by(listing_id=listing.id).all()]
-    if conversation_ids:
-        Message.query.filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
-        Conversation.query.filter(Conversation.id.in_(conversation_ids)).delete(synchronize_session=False)
-    Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
-    Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
-    Notification.query.filter(
-        Notification.student_id == seller_id,
-        Notification.kind == 'listing',
-        Notification.body.contains(title)
-    ).delete(synchronize_session=False)
-    for filename in (listing.image_names or '').split('|'):
-        if filename:
-            try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
-            except Exception: pass
-    db.session.delete(listing)
-    db.session.commit()
-    flash(f'Listing “{title}” was rejected and permanently removed. The student was emailed.', 'success')
-    return redirect(url_for('admin_dashboard'))
+    if action == 'delete':
+        permanently_delete_listing(listing)
+        db.session.commit()
+        flash(f'Listing “{title}” was permanently deleted from the database.', 'success')
+        return redirect(url_for('admin_dashboard'))
+
+    abort(404)
 
 @app.errorhandler(413)
 def too_large(_):
@@ -1428,8 +1456,12 @@ with app.app_context():
         ensure_column('listing','specifications','TEXT')
         ensure_column('listing','views','INTEGER DEFAULT 0')
         ensure_column('listing','created_at','TIMESTAMP DEFAULT CURRENT_TIMESTAMP')
+        ensure_column('listing','new_until','TIMESTAMP')
 
     Student.query.filter(Student.status == 'pending').update({'status': 'approved'}, synchronize_session=False)
+    # Legacy paid listings that were waiting for admin review are now live under the new flow.
+    Listing.query.filter_by(status='pending').update({'status': 'approved'}, synchronize_session=False)
+    db.session.commit()
 
     if Category.query.count() == 0:
         for n in ['Books & notes', 'Electronics', 'Clothing & shoes', 'Room essentials', 'Sports & hobbies', 'Other']:

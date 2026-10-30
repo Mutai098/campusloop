@@ -1,6 +1,6 @@
 {% extends 'base.html' %}{% block title %}Post an item | CampusLoop{% endblock %}{% block content %}
 <section class="narrow wide"><form class="panel" method="post" enctype="multipart/form-data" id="listingForm">
-<p class="eyebrow">PASS IT ON</p><h1>Post an item</h1><p class="muted">Choose the category first so CampusLoop can ask for the details buyers need. Your listing is reviewed before it goes live.</p>
+<p class="eyebrow">PASS IT ON</p><h1>Post an item</h1><p class="muted">Choose the category first so CampusLoop can ask for the details buyers need. Your listing goes live after the 2% payment is confirmed.</p>
 <label>Item title<input name="title" required maxlength="160" placeholder="e.g. Scientific calculator"></label>
 <div class="two"><label>Category<select name="category" id="categorySelect" required><option value="">Choose category</option>{% for c in categories %}<option value="{{ c.name }}">{{ c.name }}</option>{% endfor %}</select></label><label>Location<select name="location_id" required><option value="">Choose location</option>{% for location in locations %}<option value="{{ location.id }}">{{ location.name }}</option>{% endfor %}</select></label></div>
 <div class="two"><label>Price (KSh)<input type="number" name="price" id="priceInput" min="1" step="1" required></label><label>Condition<select name="condition" required><option value="">Choose condition</option><option>New</option><option>Like new</option><option>Good</option><option>Fair</option><option>Used</option></select></label></div>
@@ -8,7 +8,7 @@
 <div id="categorySpecs" class="dynamic-specs"></div>
 <label>Description<textarea name="description" rows="5" required placeholder="Describe the item, defects, age, included accessories and anything buyers should know."></textarea></label>
 <div class="upload-box"><div class="upload-heading"><div><b>Product photos</b><p>Select up to <strong>6 photos at once</strong>. The first photo becomes your cover image.</p></div><span id="photoCount" class="photo-count">0 / 6 selected</span></div><label class="file-picker"><span>Choose photos</span><input id="productPhotos" type="file" name="photos" accept="image/png,image/jpeg,image/webp" multiple required onchange="previewMany(this)"></label><div class="upload-help">You can select all six together from your phone or computer.</div><div id="previews" class="preview-grid" aria-live="polite"></div></div>
-<div class="fee-preview"><span>Listing fee</span><strong id="feeAmount">KSh 0</strong><small>2% of your asking price · charged before admin review</small></div>
+<div class="fee-preview"><span>Listing fee</span><strong id="feeAmount">KSh 0</strong><small>2% of your asking price · charged before your listing goes live</small></div>
 <div class="safety-note"><b>Buyer safety</b><span>Do not send money before you inspect the item. CampusLoop recommends meeting in a safe public place and checking the item first.</span></div>
 <button class="button primary full" type="submit">Continue to M-PESA payment</button></form></section>
 <script>
