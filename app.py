@@ -189,7 +189,7 @@ class Listing(db.Model):
     price = db.Column(db.Float, nullable=False)
     image_names = db.Column(db.Text, nullable=False)
     seller_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
-    location_id = db.Column(db.Integer, nullable=True)
+    location_id = db.Column(db.Integer, db.ForeignKey('location.id'), nullable=True)
     location = db.relationship('Location', foreign_keys=[location_id])
     condition = db.Column(db.String(80), nullable=True)
     negotiable = db.Column(db.Boolean, default=False, nullable=False)
