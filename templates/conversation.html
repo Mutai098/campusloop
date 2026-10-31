@@ -82,7 +82,6 @@
       let allowChatExit=false;
       let backGuardInstalled=false;
       let sending=false;
-      let keyboardOpen=false;
 
       const chatToast=document.createElement('div');
       chatToast.className='chat-back-toast';
@@ -104,9 +103,7 @@
       backButton.addEventListener('click',function(){
         allowChatExit=true;
         hideBackToast();
-        // One tap must leave the chat and return to Inbox. The guard adds one
-        // extra history entry, so skip both the guard and the chat entry.
-        history.go(-2);
+        history.back();
       });
 
       function esc(v){const d=document.createElement('div');d.textContent=v||'';return d.innerHTML;}
@@ -180,11 +177,8 @@
       imageInput.addEventListener('change',function(){if(imageInput.files[0]){cameraInput.value='';showPreview(imageInput.files[0]);}});
       box.addEventListener('input',function(){scheduleTyping();syncComposer();});
       box.addEventListener('focus',function(){
-        // Opening the keyboard should always bring the latest chat back beside
-        // the composer. After that the user is free to scroll normally.
-        userScrolledAway=false;
-        syncKeyboard(true);
-        scrollLatest(true);
+        syncKeyboard();
+        scrollLatest(false);
       });
       box.addEventListener('blur',function(){if(!box.value.trim())tellTyping(false);});
       thread.addEventListener('scroll',function(){
@@ -261,15 +255,10 @@
         }
       });
 
-      function syncKeyboard(forceLatest){
+      function syncKeyboard(){
         const vv=window.visualViewport;
         const viewportHeight=vv ? vv.height : window.innerHeight;
-        const offset=vv ? Math.max(0,window.innerHeight-(vv.height+vv.offsetTop)) : 0;
-        const nextKeyboardOpen=offset>120;
-        const keyboardWasOpen=keyboardOpen;
-        const keyboardJustOpened=nextKeyboardOpen && !keyboardWasOpen;
-        const keyboardJustClosed=!nextKeyboardOpen && keyboardWasOpen;
-        keyboardOpen=nextKeyboardOpen;
+        const offset=vv ? Math.max(0,window.innerHeight-vv.height-vv.offsetTop) : 0;
         document.documentElement.style.setProperty('--chat-keyboard-offset',offset+'px');
         document.documentElement.style.setProperty('--chat-viewport-height',viewportHeight+'px');
         const header=document.querySelector('.conversation-header');
@@ -279,16 +268,7 @@
           document.documentElement.style.setProperty('--chat-header-top',(vv ? Math.max(0,vv.offsetTop) : 0)+'px');
         }
         if(composer)document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
-        // A keyboard transition changes the visible thread height. Keep the
-        // latest messages beside the composer during that transition instead
-        // of leaving a large blank/sunken area above the keyboard. Once the
-        // user scrolls, normal manual scrolling is preserved.
-        if(forceLatest || keyboardJustOpened || keyboardJustClosed) {
-          userScrolledAway=false;
-          scrollLatest(true);
-        } else if(!userScrolledAway) {
-          scrollLatest(false);
-        }
+        if(!userScrolledAway)scrollLatest(false);
       }
 
       if(window.visualViewport){

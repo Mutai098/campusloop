@@ -379,28 +379,3 @@
   .conversation-page .message-avatar{width:34px;height:34px;flex-basis:34px}
   .conversation-page .message-image{max-width:72vw;max-height:330px}
 }
-
-/* Final mobile chat positioning fix: keep the conversation physically attached
-   to the composer, whether the keyboard is open or closed. */
-@media(max-width:700px){
-  .conversation-page .message-thread{
-    top:var(--chat-header-height,68px)!important;
-    bottom:calc(var(--chat-composer-height,70px) + var(--chat-keyboard-offset,0px))!important;
-    height:auto!important;
-    max-height:none!important;
-    min-height:0!important;
-    padding:12px 12px 14px!important;
-    overflow-y:auto!important;
-    overscroll-behavior:contain!important;
-    -webkit-overflow-scrolling:touch!important;
-    scroll-padding-bottom:14px!important;
-  }
-  .conversation-page .message-compose{
-    bottom:var(--chat-keyboard-offset,0px)!important;
-  }
-  .conversation-page .conversation-back-button{
-    display:grid!important;
-    visibility:visible!important;
-    opacity:1!important;
-  }
-}
