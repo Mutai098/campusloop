@@ -130,10 +130,20 @@
           showBackToast();
         });
       }
+      let leavingChat=false;
       backButton.addEventListener('click',function(){
+        if(leavingChat)return;
+        leavingChat=true;
         allowChatExit=true;
         hideBackToast();
-        history.back();
+        // The chat page installs one guard history entry. Go back past both
+        // the guard and the current conversation so one tap returns directly
+        // to Inbox, even when the on-screen keyboard is open.
+        if(history.length >= 3){
+          history.go(-2);
+        }else{
+          window.location.href='{{ url_for('inbox') }}';
+        }
       });
 
       function esc(v){const d=document.createElement('div');d.textContent=v||'';return d.innerHTML;}
