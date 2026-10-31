@@ -379,3 +379,72 @@
   .conversation-page .message-avatar{width:34px;height:34px;flex-basis:34px}
   .conversation-page .message-image{max-width:72vw;max-height:330px}
 }
+
+/* New-message jump control: stays directly above the composer, including when the keyboard is open. */
+.chat-new-messages{
+  position:fixed;
+  right:18px;
+  bottom:calc(var(--chat-composer-height,70px) + var(--chat-keyboard-offset,0px) + 12px);
+  z-index:1210;
+  min-width:48px;
+  height:42px;
+  padding:0 11px;
+  border:1px solid #d6e2dc;
+  border-radius:999px;
+  background:#fff;
+  color:var(--green);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  box-shadow:0 5px 18px #123d3122;
+  font-weight:900;
+  cursor:pointer;
+}
+.chat-new-messages[hidden]{display:none!important}
+.chat-new-count{
+  min-width:20px;
+  height:20px;
+  padding:0 5px;
+  border-radius:999px;
+  display:grid;
+  place-items:center;
+  background:var(--green);
+  color:#fff;
+  font-size:.72rem;
+  line-height:1;
+}
+.chat-new-arrow{font-size:1.15rem;line-height:1}
+.chat-new-messages:active{transform:translateY(1px)}
+@media(max-width:700px){
+  .chat-new-messages{
+    right:16px;
+    bottom:calc(var(--chat-composer-height,70px) + var(--chat-keyboard-offset,0px) + 10px);
+  }
+}
+
+
+/* CampusLoop mobile chat final stability override */
+@media(max-width:700px){
+  .conversation-page .message-thread{
+    padding-bottom:calc(var(--chat-composer-height,70px) + 18px)!important;
+    overscroll-behavior-y:contain!important;
+  }
+  .conversation-page .message-compose{
+    border-top:0!important;
+    box-shadow:0 -3px 12px rgba(18,61,49,.06)!important;
+  }
+  .chat-new-messages{
+    position:fixed!important;
+    right:16px!important;
+    bottom:calc(var(--chat-composer-height,70px) + var(--chat-keyboard-offset,0px) + 8px)!important;
+    width:auto!important;
+    min-width:46px!important;
+    height:38px!important;
+    padding:0 9px!important;
+    border:1px solid #d6e2dc!important;
+    border-radius:999px!important;
+    background:#fff!important;
+    z-index:1250!important;
+  }
+}
