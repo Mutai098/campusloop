@@ -36,6 +36,7 @@
               </div>
             {% endfor %}
             {% if m.body %}<p>{{ m.body }}</p>{% endif %}
+            <span class="message-time">{{ m.created_at.strftime('%I:%M %p').lstrip('0') if m.created_at else '' }}</span>
           </div>
         </div>
       {% else %}
@@ -159,6 +160,18 @@
       });
 
       function esc(v){const d=document.createElement('div');d.textContent=v||'';return d.innerHTML;}
+      function formatMessageTime(value){
+        if(!value)return '';
+        const parts=value.split(',');
+        const clock=(parts.length>1?parts[1]:parts[0]).trim();
+        const match=clock.match(/^(\d{1,2}):(\d{2})/);
+        if(!match)return clock;
+        let hour=Number(match[1]);
+        const minute=match[2];
+        const suffix=hour>=12?'PM':'AM';
+        hour=hour%12||12;
+        return hour+':'+minute+' '+suffix;
+      }
       function imageMarkup(m){
         const urls=m.image_urls||((m.image_url)?[m.image_url]:[]);
         const downloads=m.download_urls||[];
@@ -210,7 +223,7 @@
           const mine=m.sender_id==={{ current_id }};
           row.className='message-row '+(mine?'mine':'theirs');
           row.dataset.messageId=m.id;
-          row.innerHTML=(mine?'':avatarMarkup(m))+'<div class="message-bubble '+(mine?'mine':'theirs')+'">'+imageMarkup(m)+(m.body?'<p>'+esc(m.body)+'</p>':'')+'</div>';
+          row.innerHTML=(mine?'':avatarMarkup(m))+'<div class="message-bubble '+(mine?'mine':'theirs')+'">'+imageMarkup(m)+(m.body?'<p>'+esc(m.body)+'</p>':'')+'<span class="message-time">'+esc(formatMessageTime(m.time))+'</span></div>';
           thread.insertBefore(row,typingIndicator);
         });
       }
