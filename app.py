@@ -15,6 +15,7 @@ from markupsafe import escape
 import re
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import inspect, UniqueConstraint, or_
+from sqlalchemy.exc import SQLAlchemyError
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / '.env')
@@ -604,14 +605,6 @@ def admin_required(fn):
         return fn(*args, **kwargs)
     return wrapper
 
-@app.route('/sw.js')
-def service_worker():
-    response = send_from_directory(app.static_folder, 'sw.js', mimetype='application/javascript')
-    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-    response.headers['Service-Worker-Allowed'] = '/'
-    return response
-
-
 @app.route('/')
 def home():
     # New visitors see the welcome/entry page. Logged-in students go straight to the marketplace.
@@ -857,24 +850,80 @@ def change_password():
 @app.route('/delete-account', methods=['POST'])
 @student_required
 def delete_account():
-    student=db.session.get(Student, session['student_id'])
-    listings=Listing.query.filter_by(seller_id=student.id).all()
-    conversations=Conversation.query.filter((Conversation.buyer_id==student.id)|(Conversation.seller_id==student.id)).all()
-    for c in conversations: db.session.delete(c)
-    db.session.flush()
-    for listing in listings:
-        Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
-        Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
-        for filename in (listing.image_names or '').split('|'):
+    student = db.session.get(Student, session['student_id'])
+    if not student:
+        session.clear()
+        return redirect(url_for('home'))
+
+    student_id = student.id
+    listings = Listing.query.filter_by(seller_id=student_id).all()
+    conversations = Conversation.query.filter(
+        (Conversation.buyer_id == student_id) | (Conversation.seller_id == student_id)
+    ).all()
+
+    try:
+        # Remove conversation children first. These rows have foreign keys to
+        # both the conversation and the student and can otherwise make the
+        # production PostgreSQL delete fail with a 500 error.
+        conversation_ids = [c.id for c in conversations]
+        if conversation_ids:
+            messages = Message.query.filter(Message.conversation_id.in_(conversation_ids)).all()
+            for message in messages:
+                if message.image_name:
+                    try:
+                        (MESSAGE_UPLOADS / message.image_name).unlink(missing_ok=True)
+                    except Exception:
+                        pass
+            ConversationRead.query.filter(ConversationRead.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+            ConversationUserState.query.filter(ConversationUserState.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+            Message.query.filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+            Conversation.query.filter(Conversation.id.in_(conversation_ids)).delete(synchronize_session=False)
+
+        # Remove account-level relationships in both directions.
+        StudentBlock.query.filter(
+            (StudentBlock.blocker_id == student_id) | (StudentBlock.blocked_id == student_id)
+        ).delete(synchronize_session=False)
+        ConversationRead.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+        ConversationUserState.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+        InboxSeen.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+        ListingView.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+        Bookmark.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+        Notification.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+        Payment.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+
+        # Remove listings owned by this student and every listing child row.
+        for listing in listings:
+            listing_id = listing.id
+            ListingView.query.filter_by(listing_id=listing_id).delete(synchronize_session=False)
+            Payment.query.filter_by(listing_id=listing_id).delete(synchronize_session=False)
+            Bookmark.query.filter_by(listing_id=listing_id).delete(synchronize_session=False)
+            for filename in (listing.image_names or '').split('|'):
+                if filename:
+                    try:
+                        (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
+                    except Exception:
+                        pass
+            db.session.delete(listing)
+
+        # Remove the student's private uploaded files as part of account deletion.
+        for folder, filename in ((PROFILE_UPLOADS, student.profile_picture),
+                                 (ID_UPLOADS, student.id_front),
+                                 (ID_UPLOADS, student.id_back)):
             if filename:
-                try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
-                except Exception: pass
-        db.session.delete(listing)
-    Bookmark.query.filter_by(student_id=student.id).delete(synchronize_session=False)
-    Notification.query.filter_by(student_id=student.id).delete(synchronize_session=False)
-    db.session.delete(student); db.session.commit(); session.clear()
-    flash('Your CampusLoop account and its associated history have been permanently deleted.', 'success')
-    return redirect(url_for('home'))
+                try:
+                    (folder / filename).unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+        db.session.delete(student)
+        db.session.commit()
+        session.clear()
+        flash('Your CampusLoop account and its associated history have been permanently deleted.', 'success')
+        return redirect(url_for('home'))
+    except SQLAlchemyError:
+        db.session.rollback()
+        flash('We could not delete your account right now. Nothing was deleted. Please try again.', 'danger')
+        return redirect(url_for('profile'))
 
 @app.route('/report-problem', methods=['GET','POST'])
 def report_problem():
