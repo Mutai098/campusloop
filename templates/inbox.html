@@ -11,6 +11,7 @@
       <div class="conversation-main"><div><h3>{{ c.listing.title }}</h3><small>@{{ other.username }}</small></div><p data-preview>{% if blocked_by_me %}You blocked this student{% elif blocked_by_other %}This student blocked you{% elif c.inbox_last_message %}{{ (c.inbox_last_message.body[:61].rstrip() + ('…' if c.inbox_last_message.body and c.inbox_last_message.body|length > 61 else '')) if c.inbox_last_message.body else '📷 Photo' }}{% else %}Start the conversation about this listing.{% endif %}</p></div>
     </a>
     <div class="conversation-card-actions">
+      {% if c.listing.status == 'sold' %}<span class="conversation-sold-badge" data-sold-badge>SOLD</span>{% endif %}
       <div class="conversation-unread{% if not c.inbox_unread_messages %} hidden{% endif %}" data-unread>{{ c.inbox_unread_messages if c.inbox_unread_messages < 100 else '99+' }}</div>
       <button type="button" class="conversation-more" data-menu-button aria-label="Conversation actions" aria-expanded="false">⋮</button>
     </div>
@@ -101,8 +102,9 @@
       menuActions+='<form method="post" action="'+actionUrl+'"><input type="hidden" name="action" value="block"><button type="submit" class="context-danger">Block @'+esc(item.username)+'</button></form>';
     }
     const unread=Number(item.unread||0);
+    const sold=item.listing_status==='sold';
     row.className='conversation-card-shell'+(unread>0?' unread':'')+((item.blocked_by_me||item.blocked_by_other)?' blocked-conversation':'');
-    row.innerHTML='<a class="conversation-card" data-chat-link href="'+chatUrl+'"><div class="conversation-avatar">'+avatar+'</div><div class="conversation-main"><div><h3>'+esc(item.listing_title)+'</h3><small>@'+esc(item.username)+'</small></div><p data-preview>'+esc(preview)+'</p></div></a><div class="conversation-card-actions"><div class="conversation-unread'+(unread<1?' hidden':'')+'" data-unread>'+ (unread>99?'99+':String(unread)) +'</div><button type="button" class="conversation-more" data-menu-button aria-label="Conversation actions" aria-expanded="false">⋮</button></div><div class="conversation-context-menu" data-menu hidden>'+menuActions+'</div>';
+    row.innerHTML='<a class="conversation-card" data-chat-link href="'+chatUrl+'"><div class="conversation-avatar">'+avatar+'</div><div class="conversation-main"><div><h3>'+esc(item.listing_title)+'</h3><small>@'+esc(item.username)+'</small></div><p data-preview>'+esc(preview)+'</p></div></a><div class="conversation-card-actions">'+(sold?'<span class="conversation-sold-badge" data-sold-badge>SOLD</span>':'')+'<div class="conversation-unread'+(unread<1?' hidden':'')+'" data-unread>'+ (unread>99?'99+':String(unread)) +'</div><button type="button" class="conversation-more" data-menu-button aria-label="Conversation actions" aria-expanded="false">⋮</button></div><div class="conversation-context-menu" data-menu hidden>'+menuActions+'</div>';
     return row;
   }
 
@@ -114,6 +116,16 @@
     badge.textContent=count>99?'99+':String(count);
     badge.classList.toggle('hidden',count<1);
     row.classList.toggle('unread',count>0);
+    let soldBadge=row.querySelector('[data-sold-badge]');
+    if(item.listing_status==='sold' && !soldBadge){
+      soldBadge=document.createElement('span');
+      soldBadge.className='conversation-sold-badge';
+      soldBadge.dataset.soldBadge='1';
+      soldBadge.textContent='SOLD';
+      row.querySelector('.conversation-card-actions').insertBefore(soldBadge,badge);
+    }else if(item.listing_status!=='sold' && soldBadge){
+      soldBadge.remove();
+    }
     row.classList.toggle('blocked-conversation',!!(item.blocked_by_me||item.blocked_by_other));
     const avatar=row.querySelector('.conversation-avatar');
     if(avatar){

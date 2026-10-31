@@ -724,3 +724,47 @@
   .conversation-page .message-bubble{max-width:82%!important;}
   .conversation-page .message-bubble time{display:block!important;text-align:right!important;font-size:.66rem!important;line-height:1.1!important;opacity:.7!important;margin-top:3px!important;}
 }
+
+/* Sold state for conversations: keeps unread count visible alongside the status. */
+.conversation-sold-badge{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  flex:0 0 auto;
+  padding:5px 8px;
+  border-radius:999px;
+  background:#f3dfdf;
+  color:#9a3030;
+  font-size:.68rem;
+  font-weight:900;
+  letter-spacing:.04em;
+  line-height:1;
+}
+.conversation-sold-badge.hidden{display:none!important}
+.conversation-title-line{display:flex;align-items:center;gap:8px;min-width:0}
+.conversation-title-line h1{margin:0;min-width:0}
+.chat-sold-toast{
+  position:fixed;
+  left:50%;
+  bottom:calc(var(--chat-composer-height,70px) + var(--chat-keyboard-offset,0px) + 18px);
+  transform:translate(-50%,12px);
+  z-index:1250;
+  background:#9a3030;
+  color:#fff;
+  padding:10px 16px;
+  border-radius:999px;
+  font-size:.82rem;
+  font-weight:800;
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .2s ease,transform .2s ease;
+  white-space:nowrap;
+  box-shadow:0 8px 22px rgba(60,20,20,.18);
+}
+.chat-sold-toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:700px){
+  .conversation-card-actions{gap:5px}
+  .conversation-sold-badge{font-size:.62rem;padding:5px 7px}
+  .conversation-title-line{gap:6px}
+  .chat-sold-toast{max-width:calc(100vw - 28px);white-space:normal;text-align:center}
+}

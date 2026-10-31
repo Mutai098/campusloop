@@ -1350,10 +1350,19 @@ def conversation_action(conversation_id):
         db.session.commit()
         flash('Your chat history was cleared. The other student still has their messages.', 'success')
     elif action=='delete':
-        state.cleared_through_message_id = latest.id if latest else state.cleared_through_message_id
+        # Private delete: remove the conversation from THIS student's Inbox
+        # without deleting Conversation/Message rows. The other participant
+        # keeps the existing chat history and a future incoming message can
+        # revive the conversation for this student.
+        state.cleared_through_message_id = latest.id if latest else (state.cleared_through_message_id or 0)
         state.hidden = True
+        read_state = ConversationRead.query.filter_by(conversation_id=conversation.id, student_id=sid).first()
+        if not read_state:
+            db.session.add(ConversationRead(conversation_id=conversation.id, student_id=sid, last_read_message_id=latest.id if latest else 0))
+        elif latest and (read_state.last_read_message_id or 0) < latest.id:
+            read_state.last_read_message_id = latest.id
         db.session.commit()
-        flash('Conversation removed from your Inbox. The other student still has their conversation.', 'success')
+        flash('Conversation removed from your Inbox. Existing messages remain available to the other student.', 'success')
     elif action=='block':
         if not StudentBlock.query.filter_by(blocker_id=sid,blocked_id=other_id).first():
             db.session.add(StudentBlock(blocker_id=sid,blocked_id=other_id))
@@ -1433,6 +1442,7 @@ def inbox_state():
             'latest_id': latest.id if latest else 0,
             'preview': preview,
             'listing_title': c.listing.title,
+            'listing_status': c.listing.status,
             'username': other.username if other else '',
             'full_name': other.full_name if other else '',
             'profile_picture': other.profile_picture if other else None,
@@ -1461,6 +1471,7 @@ def conversation_state(conversation_id):
     visible_messages=visible_messages_for(c, sid)
     messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'download_url':(url_for('download_message_image', message_id=m.id) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':eat_time(m.created_at)} for m in visible_messages]
     other_id=c.seller_id if sid==c.buyer_id else c.buyer_id
+    listing_status = c.listing.status if c.listing else 'unknown'
 
     # While the student is actively inside this conversation, every incoming
     # message that appears through polling is immediately considered read.
@@ -1496,7 +1507,7 @@ def conversation_state(conversation_id):
 
     state=typing_state.get(conversation_id)
     typing=bool(not blocked and state and state[0]!=sid and (datetime.utcnow()-state[1]).total_seconds()<4)
-    return {'messages':messages,'typing':typing,'blocked':blocked,'blocked_by_me':blocked_by_me,'blocked_by_other':blocked_by_other}
+    return {'messages':messages,'typing':typing,'blocked':blocked,'blocked_by_me':blocked_by_me,'blocked_by_other':blocked_by_other,'listing_status':listing_status,'listing_title':c.listing.title if c.listing else ''}
 
 @app.route('/api/conversation/<int:conversation_id>/typing', methods=['POST'])
 @student_required
