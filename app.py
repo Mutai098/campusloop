@@ -297,6 +297,15 @@ class StudentBlock(db.Model):
     created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
     __table_args__ = (db.UniqueConstraint('blocker_id', 'blocked_id', name='uq_student_block_pair'),)
 
+class ConversationUserState(db.Model):
+    __tablename__ = 'conversation_user_state'
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey('conversation.id'), nullable=False)
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    hidden = db.Column(db.Boolean, default=False, nullable=False)
+    cleared_through_message_id = db.Column(db.Integer, nullable=True, default=0)
+    __table_args__ = (db.UniqueConstraint('conversation_id', 'student_id', name='uq_conversation_user_state'),)
+
 class ConversationRead(db.Model):
     __tablename__ = 'conversation_read'
     id = db.Column(db.Integer, primary_key=True)
@@ -352,6 +361,24 @@ def is_blocked_between(student_a_id, student_b_id):
 
 def conversations_are_blocked(conversation):
     return is_blocked_between(conversation.buyer_id, conversation.seller_id)
+
+def block_state_for(conversation, student_id):
+    other_id = conversation.seller_id if conversation.buyer_id == student_id else conversation.buyer_id
+    mine = StudentBlock.query.filter_by(blocker_id=student_id, blocked_id=other_id).first()
+    theirs = StudentBlock.query.filter_by(blocker_id=other_id, blocked_id=student_id).first()
+    return bool(mine), bool(theirs), other_id
+
+def conversation_user_state(conversation_id, student_id, create=False):
+    state = ConversationUserState.query.filter_by(conversation_id=conversation_id, student_id=student_id).first()
+    if not state and create:
+        state = ConversationUserState(conversation_id=conversation_id, student_id=student_id, hidden=False, cleared_through_message_id=0)
+        db.session.add(state)
+    return state
+
+def visible_messages_for(conversation, student_id):
+    state = conversation_user_state(conversation.id, student_id)
+    cleared = state.cleared_through_message_id if state else 0
+    return [m for m in conversation.messages if m.id > (cleared or 0)]
 
 def remove_message_files(messages):
     for message in messages:
@@ -1044,7 +1071,9 @@ def listing_detail(listing_id):
             db.session.add(ListingView(listing_id=listing.id, student_id=student_id))
             listing.views = (listing.views or 0) + 1
             db.session.commit()
-    blocked = bool(student_id and listing.seller_id != student_id and is_blocked_between(student_id, listing.seller_id))
+    blocked_by_me = bool(student_id and listing.seller_id != student_id and StudentBlock.query.filter_by(blocker_id=student_id, blocked_id=listing.seller_id).first())
+    blocked_by_other = bool(student_id and listing.seller_id != student_id and StudentBlock.query.filter_by(blocker_id=listing.seller_id, blocked_id=student_id).first())
+    blocked = blocked_by_me or blocked_by_other
     favorite = bool(student_id and listing.status == 'approved' and Bookmark.query.filter_by(student_id=student_id, listing_id=listing.id).first())
     category = Category.query.filter_by(name=listing.category).first()
     specs = {}
@@ -1054,7 +1083,7 @@ def listing_detail(listing_id):
     except Exception:
         specs = {}
     tips = category_tips(category) if category else DEFAULT_BUYING_TIPS['Other']
-    return render_template('listing_detail.html', listing=listing, favorite=favorite, specs=specs, buying_tips=tips, blocked=blocked)
+    return render_template('listing_detail.html', listing=listing, favorite=favorite, specs=specs, buying_tips=tips, blocked=blocked, blocked_by_me=blocked_by_me, blocked_by_other=blocked_by_other)
 
 @app.route('/favorites')
 @student_required
@@ -1178,6 +1207,16 @@ def inbox():
     sid=session['student_id']
     q=request.args.get('q','').strip().lower()
     conversations = Conversation.query.filter((Conversation.buyer_id == sid) | (Conversation.seller_id == sid)).order_by(Conversation.updated_at.desc()).all()
+    visible_conversations=[]
+    for c in conversations:
+        state = conversation_user_state(c.id, sid)
+        if state and state.hidden:
+            latest = Message.query.filter_by(conversation_id=c.id).order_by(Message.id.desc()).first()
+            if not latest or latest.sender_id == sid or latest.id <= (state.cleared_through_message_id or 0):
+                continue
+            state.hidden = False
+    db.session.commit()
+    conversations=[c for c in conversations if not (conversation_user_state(c.id, sid) and conversation_user_state(c.id, sid).hidden)]
     if q:
         conversations=[c for c in conversations if q in c.listing.title.lower() or q in (c.seller if c.buyer_id==sid else c.buyer).username.lower() or (c.messages[-1].body.lower() if c.messages else '').find(q)>=0]
     # Visiting Inbox clears only the GLOBAL new-message badge.
@@ -1187,10 +1226,16 @@ def inbox():
         other = c.seller if c.buyer_id == sid else c.buyer
         read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
         last_read_id = read_state.last_read_message_id if read_state else 0
-        c.inbox_total_messages = len(c.messages)
-        c.inbox_my_messages = sum(1 for m in c.messages if m.sender_id == sid)
-        c.inbox_other_messages = sum(1 for m in c.messages if m.sender_id == other.id)
-        c.inbox_unread_messages = sum(1 for m in c.messages if m.sender_id != sid and m.id > last_read_id)
+        user_state = conversation_user_state(c.id, sid)
+        cleared_through = user_state.cleared_through_message_id if user_state else 0
+        visible_for_me = [m for m in c.messages if m.id > (cleared_through or 0)]
+        c.inbox_total_messages = len(visible_for_me)
+        c.inbox_my_messages = sum(1 for m in visible_for_me if m.sender_id == sid)
+        c.inbox_other_messages = sum(1 for m in visible_for_me if m.sender_id == other.id)
+        c.inbox_unread_messages = sum(1 for m in visible_for_me if m.sender_id != sid and m.id > last_read_id)
+        c.inbox_last_message = visible_for_me[-1] if visible_for_me else None
+        c.inbox_blocked_by_me = bool(StudentBlock.query.filter_by(blocker_id=sid, blocked_id=other.id).first())
+        c.inbox_blocked_by_other = bool(StudentBlock.query.filter_by(blocker_id=other.id, blocked_id=sid).first())
     return render_template('inbox.html', conversations=conversations, current_id=sid, q=request.args.get('q',''))
 
 @app.route('/inbox/<int:conversation_id>', methods=['GET','POST'])
@@ -1198,11 +1243,14 @@ def inbox():
 def conversation_view(conversation_id):
     conversation=db.session.get(Conversation, conversation_id) or abort(404)
     if session['student_id'] not in {conversation.buyer_id, conversation.seller_id}: abort(404)
-    blocked = conversations_are_blocked(conversation)
+    blocked_by_me, blocked_by_other, other_id = block_state_for(conversation, session['student_id'])
+    blocked = blocked_by_me or blocked_by_other
     if request.method=='POST':
         if blocked:
             flash('This conversation is blocked. You cannot send messages.', 'warning')
             return redirect(url_for('conversation_view', conversation_id=conversation.id))
+        user_state = conversation_user_state(conversation.id, session['student_id'], create=True)
+        user_state.hidden = False
         body=request.form.get('body','').strip()
         image_file=request.files.get('image') or request.files.get('camera_image')
         image_name=None
@@ -1217,14 +1265,11 @@ def conversation_view(conversation_id):
         db.session.add(msg); db.session.flush(); conversation.updated_at=datetime.utcnow()
         db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
     # Mark this conversation read for this student only. Other unopened conversations retain their own counts.
-    latest_message = Message.query.filter_by(conversation_id=conversation.id).order_by(Message.id.desc()).first()
+    visible_messages = visible_messages_for(conversation, session['student_id'])
+    latest_message = visible_messages[-1] if visible_messages else None
     read_state = ConversationRead.query.filter_by(conversation_id=conversation.id, student_id=session['student_id']).first()
     previous_last_read_id = read_state.last_read_message_id if read_state else 0
-    focus_message = Message.query.filter(
-        Message.conversation_id == conversation.id,
-        Message.sender_id != session['student_id'],
-        Message.id > previous_last_read_id
-    ).order_by(Message.id.asc()).first()
+    focus_message = next((m for m in visible_messages if m.sender_id != session['student_id'] and m.id > previous_last_read_id), None)
     if not read_state:
         read_state = ConversationRead(conversation_id=conversation.id, student_id=session['student_id'], last_read_message_id=latest_message.id if latest_message else 0)
         db.session.add(read_state)
@@ -1232,7 +1277,7 @@ def conversation_view(conversation_id):
         read_state.last_read_message_id = latest_message.id if latest_message else read_state.last_read_message_id
     db.session.commit()
     other=conversation.seller if session['student_id']==conversation.buyer_id else conversation.buyer
-    return render_template('conversation.html', conversation=conversation, other=other, current_id=session['student_id'], focus_message_id=(focus_message.id if focus_message else None), blocked=blocked)
+    return render_template('conversation.html', conversation=conversation, visible_messages=visible_messages, other=other, current_id=session['student_id'], focus_message_id=(focus_message.id if focus_message else None), blocked=blocked, blocked_by_me=blocked_by_me, blocked_by_other=blocked_by_other)
 
 @app.route('/message/<int:listing_id>', methods=['POST'])
 @student_required
@@ -1247,10 +1292,22 @@ def start_message(listing_id):
     conversation=Conversation.query.filter_by(listing_id=listing.id, buyer_id=session['student_id']).first()
     if not conversation:
         conversation=Conversation(listing_id=listing.id,buyer_id=session['student_id'],seller_id=listing.seller_id); db.session.add(conversation); db.session.flush()
+    user_state=conversation_user_state(conversation.id, session['student_id'], create=True)
+    user_state.hidden=False
     body=request.form.get('body','').strip()
     if body:
         db.session.add(Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body)); conversation.updated_at=datetime.utcnow()
     db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
+
+@app.route('/student/<int:student_id>/unblock', methods=['POST'])
+@student_required
+def unblock_student(student_id):
+    if student_id == session['student_id']:
+        abort(400)
+    StudentBlock.query.filter_by(blocker_id=session['student_id'], blocked_id=student_id).delete(synchronize_session=False)
+    db.session.commit()
+    flash('Student unblocked. Chat and calls are available again.', 'success')
+    return redirect(request.referrer or url_for('home'))
 
 @app.route('/conversation/<int:conversation_id>/action', methods=['POST'])
 @student_required
@@ -1260,26 +1317,33 @@ def conversation_action(conversation_id):
     if sid not in {conversation.buyer_id,conversation.seller_id}: abort(404)
     other_id=conversation.seller_id if conversation.buyer_id==sid else conversation.buyer_id
     action=request.form.get('action','').strip().lower()
+    state=conversation_user_state(conversation.id, sid, create=True)
+    latest=Message.query.filter_by(conversation_id=conversation.id).order_by(Message.id.desc()).first()
     if action=='clear':
-        messages=Message.query.filter_by(conversation_id=conversation.id).all()
-        remove_message_files(messages)
-        Message.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
-        ConversationRead.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
-        conversation.updated_at=datetime.utcnow()
+        state.cleared_through_message_id = latest.id if latest else state.cleared_through_message_id
+        state.hidden = False
+        read_state = ConversationRead.query.filter_by(conversation_id=conversation.id, student_id=sid).first()
+        if not read_state:
+            read_state = ConversationRead(conversation_id=conversation.id, student_id=sid, last_read_message_id=latest.id if latest else 0)
+            db.session.add(read_state)
+        else:
+            read_state.last_read_message_id = latest.id if latest else read_state.last_read_message_id
         db.session.commit()
-        flash('Chat cleared. The student remains in your Inbox.', 'success')
+        flash('Your chat history was cleared. The other student still has their messages.', 'success')
     elif action=='delete':
-        messages=Message.query.filter_by(conversation_id=conversation.id).all()
-        remove_message_files(messages)
-        ConversationRead.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
-        db.session.delete(conversation)
+        state.cleared_through_message_id = latest.id if latest else state.cleared_through_message_id
+        state.hidden = True
         db.session.commit()
-        flash('Conversation deleted.', 'success')
+        flash('Conversation removed from your Inbox. The other student still has their conversation.', 'success')
     elif action=='block':
         if not StudentBlock.query.filter_by(blocker_id=sid,blocked_id=other_id).first():
             db.session.add(StudentBlock(blocker_id=sid,blocked_id=other_id))
-            db.session.commit()
+        db.session.commit()
         flash('Student blocked. Chat and calls are now disabled.', 'success')
+    elif action=='unblock':
+        StudentBlock.query.filter_by(blocker_id=sid,blocked_id=other_id).delete(synchronize_session=False)
+        db.session.commit()
+        flash('Student unblocked. Chat and calls are available again.', 'success')
     else:
         abort(400)
     return redirect(url_for('inbox'))
@@ -1334,12 +1398,48 @@ def inbox_state():
 def conversation_state(conversation_id):
     c=db.session.get(Conversation,conversation_id) or abort(404)
     if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
-    blocked=conversations_are_blocked(c)
-    messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in c.messages]
-    other_id=c.seller_id if session['student_id']==c.buyer_id else c.buyer_id
+    blocked_by_me, blocked_by_other, other_id = block_state_for(c, session['student_id'])
+    blocked=blocked_by_me or blocked_by_other
+    sid=session['student_id']
+    visible_messages=visible_messages_for(c, sid)
+    messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in visible_messages]
+    other_id=c.seller_id if sid==c.buyer_id else c.buyer_id
+
+    # While the student is actively inside this conversation, every incoming
+    # message that appears through polling is immediately considered read.
+    # This keeps the per-conversation badge at zero when they leave the chat.
+    latest_incoming = next((m for m in reversed(visible_messages) if m.sender_id != sid), None)
+    changed=False
+    if latest_incoming:
+        read_state=ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
+        if not read_state:
+            db.session.add(ConversationRead(conversation_id=c.id, student_id=sid, last_read_message_id=latest_incoming.id))
+            changed=True
+        elif (read_state.last_read_message_id or 0) < latest_incoming.id:
+            read_state.last_read_message_id=latest_incoming.id
+            changed=True
+
+    # Messages received while the user is already inside the chat must not
+    # become a global Inbox badge when they leave. Mark the global Inbox
+    # position as seen at the same time as the conversation is read.
+    latest_global_id=db.session.query(db.func.max(Message.id)).join(
+        Conversation, Message.conversation_id == Conversation.id
+    ).filter(
+        (Conversation.buyer_id == sid) | (Conversation.seller_id == sid)
+    ).scalar() or 0
+    inbox_seen=InboxSeen.query.filter_by(student_id=sid).first()
+    if not inbox_seen:
+        db.session.add(InboxSeen(student_id=sid, last_seen_message_id=latest_global_id))
+        changed=True
+    elif latest_global_id > (inbox_seen.last_seen_message_id or 0):
+        inbox_seen.last_seen_message_id=latest_global_id
+        changed=True
+    if changed:
+        db.session.commit()
+
     state=typing_state.get(conversation_id)
-    typing=bool(not blocked and state and state[0]!=session['student_id'] and (datetime.utcnow()-state[1]).total_seconds()<4)
-    return {'messages':messages,'typing':typing,'blocked':blocked}
+    typing=bool(not blocked and state and state[0]!=sid and (datetime.utcnow()-state[1]).total_seconds()<4)
+    return {'messages':messages,'typing':typing,'blocked':blocked,'blocked_by_me':blocked_by_me,'blocked_by_other':blocked_by_other}
 
 @app.route('/api/conversation/<int:conversation_id>/typing', methods=['POST'])
 @student_required

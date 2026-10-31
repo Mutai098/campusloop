@@ -23,7 +23,7 @@
     </div>
 
     <div class="message-thread" id="messageThread" aria-live="polite">
-      {% for m in conversation.messages %}
+      {% for m in visible_messages %}
         <div class="message-row {{ 'mine' if m.sender_id == current_id else 'theirs' }}" data-message-id="{{ m.id }}">
           {% if m.sender_id != current_id %}
             <div class="message-avatar">
@@ -46,8 +46,16 @@
       <span class="chat-new-arrow" aria-hidden="true">↓</span>
     </button>
 
-    {% if blocked %}<div class="blocked-chat-banner">This student is blocked. Replies and calls are disabled.</div>{% endif %}
-    <form method="post" enctype="multipart/form-data" class="message-compose no-page-loader{% if blocked %} blocked-compose{% endif %}" id="messageCompose">
+    {% if blocked_by_me %}
+      <div class="blocked-chat-banner blocked-by-me">You blocked this student. Replies and calls are disabled.</div>
+      <form method="post" action="{{ url_for('conversation_action', conversation_id=conversation.id) }}" class="unblock-compose no-page-loader" id="unblockCompose">
+        <input type="hidden" name="action" value="unblock">
+        <button class="button primary unblock-button" type="submit">Unblock @{{ other.username }}</button>
+      </form>
+    {% elif blocked_by_other %}
+      <div class="blocked-chat-banner blocked-by-other">This student blocked you. Replies and calls are disabled.</div>
+    {% endif %}
+    <form method="post" enctype="multipart/form-data" class="message-compose no-page-loader{% if blocked %} blocked-compose{% endif %}"{% if blocked %} hidden{% endif %} id="messageCompose">
       <input type="file" id="cameraInput" name="camera_image" accept="image/*" capture="environment" hidden>
       <input type="file" id="imageInput" name="image" accept="image/*" hidden>
       <div class="message-compose-box">
@@ -82,7 +90,7 @@
       const imageButton=document.getElementById('imageButton');
       const preview=document.getElementById('chatImagePreview');
       const backButton=document.getElementById('conversationBackButton');
-      let last={{ conversation.messages|length }};
+      let last={{ visible_messages|length }};
       let typingTimer=null;
       const focusId={{ focus_message_id or 'null' }};
       let userScrolledAway=false;
