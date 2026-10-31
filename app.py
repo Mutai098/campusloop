@@ -604,6 +604,14 @@ def admin_required(fn):
         return fn(*args, **kwargs)
     return wrapper
 
+@app.route('/sw.js')
+def service_worker():
+    response = send_from_directory(app.static_folder, 'sw.js', mimetype='application/javascript')
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    response.headers['Service-Worker-Allowed'] = '/'
+    return response
+
+
 @app.route('/')
 def home():
     # New visitors see the welcome/entry page. Logged-in students go straight to the marketplace.
