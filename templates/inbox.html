@@ -26,39 +26,44 @@
 </section>
 <script>
 (function(){
-  const rows=document.querySelectorAll('.conversation-card-shell');
-  if(!rows.length)return;
+  const inboxList=document.getElementById('inboxList');
+  if(!inboxList)return;
   let activeMenu=null;
+  let polling=false;
+  const query=new URLSearchParams(window.location.search).get('q')||'';
+
+  function escapeHtml(value){
+    return String(value ?? '').replace(/[&<>'"]/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','\"':'&quot;'}[ch];});
+  }
   function closeMenus(){
-    document.querySelectorAll('.conversation-context-menu').forEach(function(m){m.hidden=true;});
-    document.querySelectorAll('[data-menu-button]').forEach(function(b){b.setAttribute('aria-expanded','false');});
+    inboxList.querySelectorAll('.conversation-context-menu').forEach(function(m){m.hidden=true;});
+    inboxList.querySelectorAll('[data-menu-button]').forEach(function(b){b.setAttribute('aria-expanded','false');});
     activeMenu=null;
   }
-  rows.forEach(function(row){
+  function bindRow(row){
     const link=row.querySelector('[data-chat-link]');
     const menu=row.querySelector('[data-menu]');
     const menuButton=row.querySelector('[data-menu-button]');
-    if(menuButton){
+    if(menuButton && !menuButton.dataset.bound){
+      menuButton.dataset.bound='1';
       menuButton.addEventListener('click',function(e){
-        e.preventDefault();
-        e.stopPropagation();
+        e.preventDefault();e.stopPropagation();
         const wasOpen=!menu.hidden;
         closeMenus();
-        if(!wasOpen){
-          menu.hidden=false;
-          menuButton.setAttribute('aria-expanded','true');
-          activeMenu=menu;
-        }
+        if(!wasOpen){menu.hidden=false;menuButton.setAttribute('aria-expanded','true');activeMenu=menu;}
       });
       menuButton.addEventListener('pointerdown',function(e){e.stopPropagation();});
       menuButton.addEventListener('touchstart',function(e){e.stopPropagation();},{passive:true});
     }
-    if(link){
+    if(link && !link.dataset.bound){
+      link.dataset.bound='1';
       link.addEventListener('click',function(e){
         if(e.target.closest('[data-menu-button]')){e.preventDefault();e.stopPropagation();}
       });
     }
     menu.querySelectorAll('button').forEach(function(btn){
+      if(btn.dataset.bound)return;
+      btn.dataset.bound='1';
       btn.addEventListener('click',function(e){
         const form=btn.closest('form');
         const action=form && form.querySelector('input[name="action"]')?.value;
@@ -67,29 +72,99 @@
         if(action==='block' && !confirm('Block this student? Chat and calls will be disabled.')){e.preventDefault();return;}
       });
     });
-  });
-  document.addEventListener('click',function(e){
-    if(activeMenu && !e.target.closest('.conversation-context-menu') && !e.target.closest('[data-menu-button]'))closeMenus();
-  });
-  document.addEventListener('keydown',function(e){if(e.key==='Escape')closeMenus();});
+  }
+  function rowHtml(id,item){
+    const blockedByMe=!!item.blocked_by_me;
+    const blockedByOther=!!item.blocked_by_other;
+    const blocked=blockedByMe||blockedByOther;
+    const count=Number(item.unread||0);
+    const avatar=item.profile_image_url
+      ? '<img src="'+escapeHtml(item.profile_image_url)+'" alt="'+escapeHtml(item.other_full_name)+'">'
+      : escapeHtml(item.other_initial||'?');
+    let menu='<form method="post" action="'+escapeHtml(item.action_url)+'" data-action-form><input type="hidden" name="action" value="delete"><button type="submit" class="context-danger">Delete conversation</button></form>';
+    menu+='<form method="post" action="'+escapeHtml(item.action_url)+'" data-action-form><input type="hidden" name="action" value="clear"><button type="submit">Clear chats</button></form>';
+    if(blockedByMe){
+      menu+='<form method="post" action="'+escapeHtml(item.action_url)+'" data-action-form><input type="hidden" name="action" value="unblock"><button type="submit">Unblock @'+escapeHtml(item.other_username)+'</button></form>';
+    }else if(!blockedByOther){
+      menu+='<form method="post" action="'+escapeHtml(item.action_url)+'" data-action-form><input type="hidden" name="action" value="block"><button type="submit" class="context-danger">Block @'+escapeHtml(item.other_username)+'</button></form>';
+    }
+    return '<div class="conversation-card-shell'+(count?' unread':'')+(blocked?' blocked-conversation':'')+'" data-conversation-id="'+escapeHtml(id)+'" data-updated="'+escapeHtml(item.updated_at||0)+'">'
+      +'<a class="conversation-card" data-chat-link href="'+escapeHtml(item.conversation_url)+'">'
+      +'<div class="conversation-avatar">'+avatar+'</div>'
+      +'<div class="conversation-main"><div><h3>'+escapeHtml(item.listing_title)+'</h3><small>@'+escapeHtml(item.other_username)+'</small></div><p>'+escapeHtml(blockedByMe?'You blocked this student':(blockedByOther?'This student blocked you':item.last_body))+'</p></div>'
+      +'</a><div class="conversation-card-actions"><div class="conversation-unread'+(count?'':' hidden')+'" data-unread>'+escapeHtml(count>99?'99+':count)+'</div><button type="button" class="conversation-more" data-menu-button aria-label="Conversation actions" aria-expanded="false">⋮</button></div>'
+      +'<div class="conversation-context-menu" data-menu hidden>'+menu+'</div></div>';
+  }
+  function upsertRow(id,item){
+    let row=inboxList.querySelector('[data-conversation-id="'+CSS.escape(String(id))+'"]');
+    const wasNew=!row;
+    if(wasNew){
+      const empty=inboxList.querySelector('.empty');
+      if(empty)empty.remove();
+      const holder=document.createElement('div');
+      holder.innerHTML=rowHtml(id,item);
+      row=holder.firstElementChild;
+      inboxList.appendChild(row);
+      bindRow(row);
+    }else{
+      const oldUpdated=Number(row.dataset.updated||0);
+      const newUpdated=Number(item.updated_at||0);
+      const oldCount=Number((row.querySelector('[data-unread]')?.textContent||'0').replace('+',''))||0;
+      const count=Number(item.unread||0);
+      row.dataset.updated=newUpdated;
+      row.classList.toggle('unread',count>0);
+      row.classList.toggle('blocked-conversation',!!(item.blocked_by_me||item.blocked_by_other));
+      const badge=row.querySelector('[data-unread]');
+      if(badge){badge.textContent=count>99?'99+':count;badge.classList.toggle('hidden',count<1);}
+      const avatar=row.querySelector('.conversation-avatar');
+      if(avatar){avatar.innerHTML=item.profile_image_url?'<img src="'+escapeHtml(item.profile_image_url)+'" alt="'+escapeHtml(item.other_full_name)+'">':escapeHtml(item.other_initial||'?');}
+      const title=row.querySelector('.conversation-main h3'); if(title)title.textContent=item.listing_title;
+      const user=row.querySelector('.conversation-main small'); if(user)user.textContent='@'+item.other_username;
+      const preview=row.querySelector('.conversation-main p'); if(preview)preview.textContent=item.blocked_by_me?'You blocked this student':(item.blocked_by_other?'This student blocked you':item.last_body);
+      if(oldUpdated!==newUpdated || oldCount!==count){
+        const holder=document.createElement('div');holder.innerHTML=rowHtml(id,item);const fresh=holder.firstElementChild;
+        row.replaceWith(fresh);row=fresh;bindRow(row);
+      }
+    }
+    return row;
+  }
+  function removeStaleRows(ids){
+    if(query)return;
+    inboxList.querySelectorAll('.conversation-card-shell').forEach(function(row){
+      if(!ids.has(row.dataset.conversationId))row.remove();
+    });
+    if(!inboxList.querySelector('.conversation-card-shell') && !inboxList.querySelector('.empty')){
+      const empty=document.createElement('div');
+      empty.className='empty';
+      empty.innerHTML='<div class="empty-icon">✉</div><h3>Your inbox is empty</h3><p>Open a product and message its seller to start a conversation.</p><a class="button primary" href="{{ url_for('home') }}">Browse marketplace</a>';
+      inboxList.appendChild(empty);
+    }
+  }
+  function sortRows(){
+    const rows=Array.from(inboxList.querySelectorAll('.conversation-card-shell'));
+    rows.sort(function(a,b){return Number(b.dataset.updated||0)-Number(a.dataset.updated||0);});
+    rows.forEach(function(r){inboxList.appendChild(r);});
+  }
   async function poll(){
+    if(polling)return;
+    polling=true;
     try{
-      const r=await fetch('{{ url_for('inbox_state') }}',{cache:'no-store'});
+      const r=await fetch('{{ url_for('inbox_state') }}?q='+encodeURIComponent(query),{cache:'no-store',headers:{'Accept':'application/json'}});
       if(!r.ok)return;
       const d=await r.json();
-      rows.forEach(function(row){
-        const item=d.conversations && d.conversations[row.dataset.conversationId];
-        if(!item)return;
-        const badge=row.querySelector('[data-unread]');
-        if(!badge)return;
-        const count=item.unread||0;
-        badge.textContent=count>99?'99+':count;
-        badge.classList.toggle('hidden',count<1);
-        row.querySelector('.conversation-card').classList.toggle('unread',count>0);
-      });
-    }catch(e){}
+      const badges=document.querySelectorAll('[data-inbox-unread]');
+      const globalCount=Number(d.message_count||0);
+      badges.forEach(function(b){b.textContent=globalCount>99?'99+':globalCount;b.classList.toggle('hidden',globalCount<1);});
+      const ids=new Set(Object.keys(d.conversations||{}));
+      Object.entries(d.conversations||{}).forEach(function(entry){upsertRow(entry[0],entry[1]);});
+      removeStaleRows(ids);
+      sortRows();
+    }catch(e){}finally{polling=false;}
   }
-  poll();setInterval(poll,3000);
+  document.addEventListener('click',function(e){if(activeMenu && !e.target.closest('.conversation-context-menu') && !e.target.closest('[data-menu-button]'))closeMenus();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape')closeMenus();});
+  poll();
+  window.setInterval(poll,2500);
 })();
 </script>
 {% endblock %}
