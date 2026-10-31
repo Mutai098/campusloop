@@ -1400,45 +1400,11 @@ def conversation_state(conversation_id):
     if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
     blocked_by_me, blocked_by_other, other_id = block_state_for(c, session['student_id'])
     blocked=blocked_by_me or blocked_by_other
-    sid=session['student_id']
-    visible_messages=visible_messages_for(c, sid)
+    visible_messages=visible_messages_for(c, session['student_id'])
     messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in visible_messages]
-    other_id=c.seller_id if sid==c.buyer_id else c.buyer_id
-
-    # While the student is actively inside this conversation, every incoming
-    # message that appears through polling is immediately considered read.
-    # This keeps the per-conversation badge at zero when they leave the chat.
-    latest_incoming = next((m for m in reversed(visible_messages) if m.sender_id != sid), None)
-    changed=False
-    if latest_incoming:
-        read_state=ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
-        if not read_state:
-            db.session.add(ConversationRead(conversation_id=c.id, student_id=sid, last_read_message_id=latest_incoming.id))
-            changed=True
-        elif (read_state.last_read_message_id or 0) < latest_incoming.id:
-            read_state.last_read_message_id=latest_incoming.id
-            changed=True
-
-    # Messages received while the user is already inside the chat must not
-    # become a global Inbox badge when they leave. Mark the global Inbox
-    # position as seen at the same time as the conversation is read.
-    latest_global_id=db.session.query(db.func.max(Message.id)).join(
-        Conversation, Message.conversation_id == Conversation.id
-    ).filter(
-        (Conversation.buyer_id == sid) | (Conversation.seller_id == sid)
-    ).scalar() or 0
-    inbox_seen=InboxSeen.query.filter_by(student_id=sid).first()
-    if not inbox_seen:
-        db.session.add(InboxSeen(student_id=sid, last_seen_message_id=latest_global_id))
-        changed=True
-    elif latest_global_id > (inbox_seen.last_seen_message_id or 0):
-        inbox_seen.last_seen_message_id=latest_global_id
-        changed=True
-    if changed:
-        db.session.commit()
-
+    other_id=c.seller_id if session['student_id']==c.buyer_id else c.buyer_id
     state=typing_state.get(conversation_id)
-    typing=bool(not blocked and state and state[0]!=sid and (datetime.utcnow()-state[1]).total_seconds()<4)
+    typing=bool(not blocked and state and state[0]!=session['student_id'] and (datetime.utcnow()-state[1]).total_seconds()<4)
     return {'messages':messages,'typing':typing,'blocked':blocked,'blocked_by_me':blocked_by_me,'blocked_by_other':blocked_by_other}
 
 @app.route('/api/conversation/<int:conversation_id>/typing', methods=['POST'])
