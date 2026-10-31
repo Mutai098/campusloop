@@ -372,7 +372,9 @@
         const composer=document.querySelector('.message-compose');
         if(header){
           document.documentElement.style.setProperty('--chat-header-height',header.offsetHeight+'px');
-          document.documentElement.style.setProperty('--chat-header-top',(vv ? Math.max(0,vv.offsetTop) : 0)+'px');
+          // Never move the product header with visualViewport.offsetTop.
+          // Keyboard resize should affect only the message viewport/composer.
+          document.documentElement.style.setProperty('--chat-header-top','0px');
         }
         if(composer)document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
 

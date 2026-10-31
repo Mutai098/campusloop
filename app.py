@@ -1160,7 +1160,12 @@ def edit_listing(listing_id):
 def permanently_delete_listing(listing):
     conversation_ids = [c.id for c in Conversation.query.filter_by(listing_id=listing.id).all()]
     if conversation_ids:
+        # Remove all per-conversation state before deleting the conversation rows.
+        # ConversationUserState is user-specific (hidden/cleared) data and must
+        # be deleted as well, otherwise PostgreSQL can reject the listing delete
+        # because those rows still reference the conversation.
         ConversationRead.query.filter(ConversationRead.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+        ConversationUserState.query.filter(ConversationUserState.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
         Message.query.filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
         Conversation.query.filter(Conversation.id.in_(conversation_ids)).delete(synchronize_session=False)
     ListingView.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
