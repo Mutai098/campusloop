@@ -161,17 +161,14 @@
         });
       }
 
-      function preserveThreadPosition(){
-        const distanceFromBottom = Math.max(0, thread.scrollHeight - thread.scrollTop - thread.clientHeight);
-        return distanceFromBottom;
+      function distanceFromBottom(){
+        return Math.max(0, thread.scrollHeight - thread.scrollTop - thread.clientHeight);
       }
 
-      function restoreThreadPosition(distanceFromBottom){
+      function restoreDistanceFromBottom(distance){
         requestAnimationFrame(function(){
-          requestAnimationFrame(function(){
-            const maxTop=Math.max(0,thread.scrollHeight-thread.clientHeight);
-            thread.scrollTop=Math.max(0,maxTop-distanceFromBottom);
-          });
+          const maxTop=Math.max(0,thread.scrollHeight-thread.clientHeight);
+          thread.scrollTop=Math.max(0,maxTop-distance);
         });
       }
 
@@ -240,8 +237,8 @@
       });
       box.addEventListener('blur',function(){if(!box.value.trim())tellTyping(false);});
       thread.addEventListener('scroll',function(){
-        const distance=thread.scrollHeight-thread.scrollTop-thread.clientHeight;
-        userScrolledAway=distance>180;
+        const distance=distanceFromBottom();
+        userScrolledAway=distance>70;
         if(!userScrolledAway)clearNewMessages();
         updateNewMessagesButton();
       },{passive:true});
@@ -252,7 +249,8 @@
           if(!r.ok)return;
           const d=await r.json();
           if(d.messages.length!==last){
-            const wasNearBottom=!userScrolledAway;
+            const beforeDistance=distanceFromBottom();
+            const wasNearBottom=beforeDistance<=70;
             const incoming=d.messages.filter(function(m){
               return !knownMessageIds.has(Number(m.id)) && Number(m.sender_id)!==Number({{ current_id }});
             });
@@ -260,11 +258,16 @@
             renderMessages(d.messages);
             knownMessageIds=new Set(d.messages.map(function(m){return Number(m.id);}));
             if(wasNearBottom){
+              userScrolledAway=false;
               clearNewMessages();
               scrollLatest(true);
-            }else if(incoming.length){
-              newIncomingCount+=incoming.length;
-              updateNewMessagesButton();
+            }else{
+              userScrolledAway=true;
+              restoreDistanceFromBottom(beforeDistance);
+              if(incoming.length){
+                newIncomingCount+=incoming.length;
+                updateNewMessagesButton();
+              }
             }
           }
           setTypingVisible(d.typing);
@@ -326,29 +329,29 @@
       });
 
       function syncKeyboard(){
+        const wasNearBottom=distanceFromBottom()<=70;
         const vv=window.visualViewport;
-        const viewportHeight=vv ? Math.max(1,vv.height) : window.innerHeight;
+        const viewportHeight=vv ? vv.height : window.innerHeight;
         const offset=vv ? Math.max(0,window.innerHeight-vv.height-vv.offsetTop) : 0;
-        const header=document.querySelector('.conversation-header');
-        const composer=document.querySelector('.message-compose');
-
         document.documentElement.style.setProperty('--chat-keyboard-offset',offset+'px');
         document.documentElement.style.setProperty('--chat-viewport-height',viewportHeight+'px');
+        const header=document.querySelector('.conversation-header');
+        const composer=document.querySelector('.message-compose');
         if(header){
           document.documentElement.style.setProperty('--chat-header-height',header.offsetHeight+'px');
           document.documentElement.style.setProperty('--chat-header-top',(vv ? Math.max(0,vv.offsetTop) : 0)+'px');
         }
-        if(composer){
-          document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
-        }
+        if(composer)document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
 
-        // When the user is at the latest message, the thread must remain anchored
-        // to the composer as the visual viewport changes. If the user is reading
-        // older messages, do not move their reading position.
-        if(!userScrolledAway){
+        // Only re-anchor when the user was already at the bottom. Never write to
+        // scrollTop while the user is reading older messages; this is what prevents
+        // the keyboard resize from pushing the conversation away or fighting touch
+        // scrolling.
+        if(wasNearBottom){
+          userScrolledAway=false;
           requestAnimationFrame(function(){
             requestAnimationFrame(function(){
-              thread.scrollTop=thread.scrollHeight;
+              if(!userScrolledAway)thread.scrollTop=Math.max(0,thread.scrollHeight-thread.clientHeight);
             });
           });
         }
