@@ -74,31 +74,28 @@
       const cameraButton=document.getElementById('cameraButton');
       const imageButton=document.getElementById('imageButton');
       const preview=document.getElementById('chatImagePreview');
+      const backButton=document.getElementById('conversationBackButton');
       let last={{ conversation.messages|length }};
       let typingTimer=null;
       const focusId={{ focus_message_id or 'null' }};
       let userScrolledAway=false;
       let allowChatExit=false;
       let backGuardInstalled=false;
-      const backButton=document.getElementById('conversationBackButton');
+      let sending=false;
+
       const chatToast=document.createElement('div');
       chatToast.className='chat-back-toast';
       chatToast.textContent='Use the back arrow above to leave the chat';
       document.body.appendChild(chatToast);
-      function showBackToast(){
-        chatToast.classList.add('show');
-      }
-      function hideBackToast(){
-        chatToast.classList.remove('show');
-      }
+      function showBackToast(){chatToast.classList.add('show');}
+      function hideBackToast(){chatToast.classList.remove('show');}
+
       function installBackGuard(){
         if(backGuardInstalled)return;
         backGuardInstalled=true;
         history.pushState({campusloopChatGuard:true},'',location.href);
         window.addEventListener('popstate',function(){
           if(allowChatExit)return;
-          // Every phone/browser Back attempt is consumed by the chat guard.
-          // Put the guard state straight back so repeated Back presses never leave the chat.
           history.pushState({campusloopChatGuard:true},'',location.href);
           showBackToast();
         });
@@ -106,18 +103,33 @@
       backButton.addEventListener('click',function(){
         allowChatExit=true;
         hideBackToast();
-        // There is exactly one guard state above the Inbox entry, so one Back
-        // takes us to Inbox. It does not depend on how many times Back was pressed.
         history.back();
       });
 
       function esc(v){const d=document.createElement('div');d.textContent=v||'';return d.innerHTML;}
-      function imageMarkup(m){return m.image_url ? '<img class="message-image" src="'+esc(m.image_url)+'" alt="Photo sent in chat">' : '';}
+      function imageMarkup(m){return m.image_url ? '<img class="message-image" src="'+esc(m.image_url)+'" alt="Photo sent in chat">' : ''}
       function avatarMarkup(m){return '<div class="message-avatar">'+(m.profile_image_url?'<img src="'+esc(m.profile_image_url)+'" alt="">':esc((m.sender||'?').slice(0,1).toUpperCase()))+'</div>';}
-      function focusInitial(){
-        const target=focusId ? thread.querySelector('[data-message-id="'+focusId+'"]') : thread.querySelector('[data-message-id]:last-of-type');
-        if(target){target.scrollIntoView({block:'center',behavior:'auto'});} else {thread.scrollTop=thread.scrollHeight;}
+
+      function scrollLatest(force){
+        requestAnimationFrame(function(){
+          requestAnimationFrame(function(){
+            if(force || !userScrolledAway){
+              thread.scrollTop=thread.scrollHeight;
+            }
+          });
+        });
       }
+
+      function focusInitial(){
+        const target=focusId ? thread.querySelector('[data-message-id="'+focusId+'"]') : null;
+        if(target){
+          target.scrollIntoView({block:'nearest',behavior:'auto'});
+          scrollLatest(false);
+        }else{
+          thread.scrollTop=thread.scrollHeight;
+        }
+      }
+
       function renderMessages(messages){
         thread.querySelectorAll('.message-row').forEach(function(el){el.remove();});
         thread.querySelector('.empty-chat-note')?.remove();
@@ -130,8 +142,16 @@
           thread.insertBefore(row,typingIndicator);
         });
       }
-      function setTypingVisible(show){typingIndicator.classList.toggle('show',!!show);typingIndicator.setAttribute('aria-hidden',show?'false':'true');}
-      async function tellTyping(isTyping){try{await fetch('{{ url_for('conversation_typing', conversation_id=conversation.id) }}',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({typing:isTyping}),keepalive:true});}catch(e){}}
+
+      function setTypingVisible(show){
+        typingIndicator.classList.toggle('show',!!show);
+        typingIndicator.setAttribute('aria-hidden',show?'false':'true');
+        if(show && !userScrolledAway) scrollLatest(false);
+      }
+
+      async function tellTyping(isTyping){
+        try{await fetch('{{ url_for('conversation_typing', conversation_id=conversation.id) }}',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({typing:isTyping}),keepalive:true});}catch(e){}
+      }
       function scheduleTyping(){
         clearTimeout(typingTimer);
         if(!box.value.trim()){tellTyping(false);return;}
@@ -155,45 +175,86 @@
       imageButton.addEventListener('click',function(){imageInput.click();});
       cameraInput.addEventListener('change',function(){if(cameraInput.files[0]){imageInput.value='';showPreview(cameraInput.files[0]);}});
       imageInput.addEventListener('change',function(){if(imageInput.files[0]){cameraInput.value='';showPreview(imageInput.files[0]);}});
-      box.addEventListener('focus',function(){
-        window.requestAnimationFrame(function(){
-          window.scrollTo(0,0);
-          syncKeyboard();
-        });
-      });
       box.addEventListener('input',function(){scheduleTyping();syncComposer();});
+      box.addEventListener('focus',function(){
+        syncKeyboard();
+        scrollLatest(false);
+      });
       box.addEventListener('blur',function(){if(!box.value.trim())tellTyping(false);});
       thread.addEventListener('scroll',function(){
         const distance=thread.scrollHeight-thread.scrollTop-thread.clientHeight;
         userScrolledAway=distance>180;
       },{passive:true});
+
       async function poll(){
         try{
-          const r=await fetch('{{ url_for('conversation_state', conversation_id=conversation.id) }}',{cache:'no-store'}); if(!r.ok)return;
+          const r=await fetch('{{ url_for('conversation_state', conversation_id=conversation.id) }}',{cache:'no-store'});
+          if(!r.ok)return;
           const d=await r.json();
           if(d.messages.length!==last){
             const wasNearBottom=!userScrolledAway;
-            last=d.messages.length; renderMessages(d.messages);
-            if(wasNearBottom) thread.scrollTop=thread.scrollHeight;
+            last=d.messages.length;
+            renderMessages(d.messages);
+            if(wasNearBottom)scrollLatest(false);
           }
           setTypingVisible(d.typing);
         }catch(e){}
       }
-      form.addEventListener('submit',function(event){
+
+      form.addEventListener('submit',async function(event){
+        event.preventDefault();
+        if(sending)return;
         const body=box.value.trim();
         const file=cameraInput.files[0]||imageInput.files[0];
-        if(!body && !file){event.preventDefault();return;}
-        if(cameraInput.files[0]) imageInput.disabled=true; else cameraInput.disabled=true;
-        clearTimeout(typingTimer); tellTyping(false);
+        if(!body && !file)return;
+        sending=true;
+        clearTimeout(typingTimer);
+        tellTyping(false);
+
+        const data=new FormData(form);
         const pending=document.createElement('div');
         pending.className='message-row mine';
-        let img=file?'<img class="message-image" src="'+URL.createObjectURL(file)+'" alt="Photo being sent">':'';
+        const img=file?'<img class="message-image" src="'+URL.createObjectURL(file)+'" alt="Photo being sent">':'';
         pending.innerHTML='<div class="message-bubble mine pending-message">'+img+(body?'<p>'+esc(body)+'</p>':'')+'<div class="send-progress" aria-label="Sending message"><span></span><span></span><span></span></div></div>';
         thread.insertBefore(pending,typingIndicator);
-        thread.scrollTop=thread.scrollHeight;
-        box.disabled=true; cameraButton.disabled=true; imageButton.disabled=true;
-        sendButton.disabled=true; sendButton.classList.add('sending');
+        scrollLatest(true);
+
+        // Clear the reply box immediately. The keyboard stays open and the send
+        // button disappears until the user starts another message.
+        box.value='';
+        cameraInput.value='';
+        imageInput.value='';
+        showPreview(null);
+        syncComposer();
+        box.focus({preventScroll:true});
+        sendButton.classList.add('sending');
+        sendButton.disabled=true;
+
+        try{
+          const response=await fetch(window.location.href,{method:'POST',body:data,headers:{'X-Requested-With':'XMLHttpRequest'},credentials:'same-origin'});
+          if(!response.ok)throw new Error('send failed');
+          pending.remove();
+          await poll();
+          scrollLatest(true);
+        }catch(e){
+          pending.remove();
+          // Restore the text if the network request failed so the user can retry.
+          box.value=body;
+          if(file){
+            // The browser does not allow programmatic file restoration; the photo
+            // picker remains available for a retry.
+          }
+          syncComposer();
+        }finally{
+          sendButton.disabled=false;
+          sendButton.classList.remove('sending');
+          sending=false;
+          syncComposer();
+          box.focus({preventScroll:true});
+          syncKeyboard();
+        }
       });
+
       function syncKeyboard(){
         const vv=window.visualViewport;
         const viewportHeight=vv ? vv.height : window.innerHeight;
@@ -204,18 +265,23 @@
         const composer=document.querySelector('.message-compose');
         if(header){
           document.documentElement.style.setProperty('--chat-header-height',header.offsetHeight+'px');
-          // Keep the chat header/back arrow inside the visible Chrome viewport
-          // when Android moves the visual viewport for the keyboard.
           document.documentElement.style.setProperty('--chat-header-top',(vv ? Math.max(0,vv.offsetTop) : 0)+'px');
         }
         if(composer)document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
-        const nearBottom=(thread.scrollHeight-thread.scrollTop-thread.clientHeight)<180;
-        if(nearBottom) requestAnimationFrame(function(){thread.scrollTop=thread.scrollHeight;});
+        if(!userScrolledAway)scrollLatest(false);
       }
-      if(window.visualViewport){window.visualViewport.addEventListener('resize',syncKeyboard);window.visualViewport.addEventListener('scroll',syncKeyboard);}
+
+      if(window.visualViewport){
+        window.visualViewport.addEventListener('resize',syncKeyboard);
+        window.visualViewport.addEventListener('scroll',syncKeyboard);
+      }
       window.addEventListener('resize',syncKeyboard);
       installBackGuard();
-      syncKeyboard(); syncComposer(); focusInitial(); poll(); setInterval(poll,800);
+      syncKeyboard();
+      syncComposer();
+      focusInitial();
+      poll();
+      setInterval(poll,800);
     })();
     </script>
   </div>
