@@ -13,8 +13,9 @@ from dotenv import load_dotenv
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from markupsafe import escape
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import inspect, UniqueConstraint, or_
+from zoneinfo import ZoneInfo
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / '.env')
@@ -58,6 +59,21 @@ app.config['MPESA_TIMEOUT'] = int(os.getenv('MPESA_TIMEOUT', '30'))
 app.config['MPESA_BYPASS_STK'] = os.getenv('MPESA_BYPASS_STK', 'false').lower() == 'true'
 
 db = SQLAlchemy(app)
+
+# CampusLoop message times are displayed in Kenya / East Africa Time (EAT).
+EAT = ZoneInfo("Africa/Nairobi")
+
+def format_eat_time(value):
+    if not value:
+        return ""
+    # SQLAlchemy/server timestamps are stored as UTC-naive values.
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(EAT).strftime("%I:%M %p").lstrip("0")
+
+@app.template_filter("eat_time")
+def eat_time_filter(value):
+    return format_eat_time(value)
 ALLOWED = {'jpg', 'jpeg', 'png', 'webp'}
 
 DEFAULT_LOCATIONS = ['Kirima', 'G-town', 'Jilad', 'Sunrise', 'Tonnes', 'Runda', 'Kihuri', 'Castel']
@@ -1485,7 +1501,7 @@ def conversation_state(conversation_id):
     'sender':m.sender.username,
     'profile_picture':m.sender.profile_picture,
     'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),
-    'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''
+    'time':format_eat_time(m.created_at) if m.created_at else ''
 } for m in visible_messages]
     other_id=c.seller_id if sid==c.buyer_id else c.buyer_id
 
