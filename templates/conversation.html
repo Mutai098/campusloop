@@ -85,11 +85,11 @@
       chatToast.className='chat-back-toast';
       chatToast.textContent='Use the back arrow above to leave the chat';
       document.body.appendChild(chatToast);
-      let toastTimer=null;
       function showBackToast(){
         chatToast.classList.add('show');
-        clearTimeout(toastTimer);
-        toastTimer=setTimeout(function(){chatToast.classList.remove('show');},2200);
+      }
+      function hideBackToast(){
+        chatToast.classList.remove('show');
       }
       function installBackGuard(){
         if(backGuardInstalled)return;
@@ -97,13 +97,18 @@
         history.pushState({campusloopChatGuard:true},'',location.href);
         window.addEventListener('popstate',function(){
           if(allowChatExit)return;
+          // Every phone/browser Back attempt is consumed by the chat guard.
+          // Put the guard state straight back so repeated Back presses never leave the chat.
           history.pushState({campusloopChatGuard:true},'',location.href);
           showBackToast();
         });
       }
       backButton.addEventListener('click',function(){
         allowChatExit=true;
-        history.go(-2);
+        hideBackToast();
+        // There is exactly one guard state above the Inbox entry, so one Back
+        // takes us to Inbox. It does not depend on how many times Back was pressed.
+        history.back();
       });
 
       function esc(v){const d=document.createElement('div');d.textContent=v||'';return d.innerHTML;}
@@ -150,6 +155,12 @@
       imageButton.addEventListener('click',function(){imageInput.click();});
       cameraInput.addEventListener('change',function(){if(cameraInput.files[0]){imageInput.value='';showPreview(cameraInput.files[0]);}});
       imageInput.addEventListener('change',function(){if(imageInput.files[0]){cameraInput.value='';showPreview(imageInput.files[0]);}});
+      box.addEventListener('focus',function(){
+        window.requestAnimationFrame(function(){
+          window.scrollTo(0,0);
+          syncKeyboard();
+        });
+      });
       box.addEventListener('input',function(){scheduleTyping();syncComposer();});
       box.addEventListener('blur',function(){if(!box.value.trim())tellTyping(false);});
       thread.addEventListener('scroll',function(){
@@ -191,7 +202,12 @@
         document.documentElement.style.setProperty('--chat-viewport-height',viewportHeight+'px');
         const header=document.querySelector('.conversation-header');
         const composer=document.querySelector('.message-compose');
-        if(header)document.documentElement.style.setProperty('--chat-header-height',header.offsetHeight+'px');
+        if(header){
+          document.documentElement.style.setProperty('--chat-header-height',header.offsetHeight+'px');
+          // Keep the chat header/back arrow inside the visible Chrome viewport
+          // when Android moves the visual viewport for the keyboard.
+          document.documentElement.style.setProperty('--chat-header-top',(vv ? Math.max(0,vv.offsetTop) : 0)+'px');
+        }
         if(composer)document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
         const nearBottom=(thread.scrollHeight-thread.scrollTop-thread.clientHeight)<180;
         if(nearBottom) requestAnimationFrame(function(){thread.scrollTop=thread.scrollHeight;});
