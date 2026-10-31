@@ -325,35 +325,32 @@
         }
       });
 
-      let keyboardSyncDistance=null;
       function syncKeyboard(){
-        const preserveDistance = preserveThreadPosition();
         const vv=window.visualViewport;
-        const viewportHeight=vv ? vv.height : window.innerHeight;
+        const viewportHeight=vv ? Math.max(1,vv.height) : window.innerHeight;
         const offset=vv ? Math.max(0,window.innerHeight-vv.height-vv.offsetTop) : 0;
-        document.documentElement.style.setProperty('--chat-keyboard-offset',offset+'px');
-        document.documentElement.style.setProperty('--chat-viewport-height',viewportHeight+'px');
         const header=document.querySelector('.conversation-header');
         const composer=document.querySelector('.message-compose');
+
+        document.documentElement.style.setProperty('--chat-keyboard-offset',offset+'px');
+        document.documentElement.style.setProperty('--chat-viewport-height',viewportHeight+'px');
         if(header){
           document.documentElement.style.setProperty('--chat-header-height',header.offsetHeight+'px');
           document.documentElement.style.setProperty('--chat-header-top',(vv ? Math.max(0,vv.offsetTop) : 0)+'px');
         }
-        if(composer)document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
+        if(composer){
+          document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
+        }
 
-        // Keyboard open/close changes the visual viewport. If the user is reading
-        // the latest messages, keep the latest message locked directly above the
-        // composer. Never leave a large blank gap between the last message and
-        // the reply bar. If the user has intentionally scrolled up, preserve the
-        // exact reading position instead.
+        // When the user is at the latest message, the thread must remain anchored
+        // to the composer as the visual viewport changes. If the user is reading
+        // older messages, do not move their reading position.
         if(!userScrolledAway){
           requestAnimationFrame(function(){
             requestAnimationFrame(function(){
-              thread.scrollTop=Math.max(0,thread.scrollHeight-thread.clientHeight);
+              thread.scrollTop=thread.scrollHeight;
             });
           });
-        }else{
-          restoreThreadPosition(preserveDistance);
         }
       }
 
