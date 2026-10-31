@@ -628,3 +628,7 @@
 
 /* Inbox live latest-message preview: one compact line with a controlled length. */
 .conversation-main p[data-preview]{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:6px 0 0;color:var(--muted);}
+
+/* Chat thread: bottom-align short conversations without locking the top of long ones. */
+.conversation-page .message-thread{justify-content:flex-start!important;}
+.conversation-page .message-thread>.message-row:first-of-type{margin-top:auto;}
