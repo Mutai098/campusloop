@@ -427,7 +427,7 @@
 /* CampusLoop mobile chat final stability override */
 @media(max-width:700px){
   .conversation-page .message-thread{
-    padding-bottom:calc(var(--chat-composer-height,70px) + 18px)!important;
+    padding-bottom:4px!important;
     overscroll-behavior-y:contain!important;
   }
   .conversation-page .message-compose{

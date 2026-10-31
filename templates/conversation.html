@@ -225,6 +225,8 @@
       box.addEventListener('focus',function(){
         syncKeyboard();
         scrollLatest(false);
+        setTimeout(function(){ if(!userScrolledAway) thread.scrollTop=Math.max(0,thread.scrollHeight-thread.clientHeight); },80);
+        setTimeout(function(){ if(!userScrolledAway) thread.scrollTop=Math.max(0,thread.scrollHeight-thread.clientHeight); },220);
       });
       box.addEventListener('blur',function(){if(!box.value.trim())tellTyping(false);});
       thread.addEventListener('scroll',function(){
@@ -329,11 +331,20 @@
         }
         if(composer)document.documentElement.style.setProperty('--chat-composer-height',composer.offsetHeight+'px');
 
-        // Keyboard open/close changes the visual viewport. Keep the conversation
-        // anchored to the same messages instead of letting the browser push them
-        // away. If the user was at the bottom, this naturally keeps the newest
-        // messages immediately above the composer.
-        restoreThreadPosition(preserveDistance);
+        // Keyboard open/close changes the visual viewport. If the user is reading
+        // the latest messages, keep the latest message locked directly above the
+        // composer. Never leave a large blank gap between the last message and
+        // the reply bar. If the user has intentionally scrolled up, preserve the
+        // exact reading position instead.
+        if(!userScrolledAway){
+          requestAnimationFrame(function(){
+            requestAnimationFrame(function(){
+              thread.scrollTop=Math.max(0,thread.scrollHeight-thread.clientHeight);
+            });
+          });
+        }else{
+          restoreThreadPosition(preserveDistance);
+        }
       }
 
       if(window.visualViewport){
