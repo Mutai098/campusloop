@@ -1158,29 +1158,42 @@ def edit_listing(listing_id):
     return render_template('edit_listing.html', listing=listing, categories=categories, locations=locations, category=category, existing_specs=existing_specs)
 
 def permanently_delete_listing(listing):
-    conversation_ids = [c.id for c in Conversation.query.filter_by(listing_id=listing.id).all()]
+    # Delete every child row first, then remove the listing with a direct SQL
+    # DELETE. This avoids SQLAlchemy trying to NULL or otherwise synchronize
+    # relationship rows that have already been removed, which can cause a
+    # PostgreSQL foreign-key/internal-server error on production.
+    listing_id = listing.id
+    conversation_ids = [c.id for c in Conversation.query.filter_by(listing_id=listing_id).all()]
+
     if conversation_ids:
-        # Remove all per-conversation state before deleting the conversation rows.
-        # ConversationUserState is user-specific (hidden/cleared) data and must
-        # be deleted as well, otherwise PostgreSQL can reject the listing delete
-        # because those rows still reference the conversation.
         ConversationRead.query.filter(ConversationRead.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
         ConversationUserState.query.filter(ConversationUserState.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
         Message.query.filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
         Conversation.query.filter(Conversation.id.in_(conversation_ids)).delete(synchronize_session=False)
-    ListingView.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
-    Payment.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
-    Bookmark.query.filter_by(listing_id=listing.id).delete(synchronize_session=False)
+
+    ListingView.query.filter_by(listing_id=listing_id).delete(synchronize_session=False)
+    Payment.query.filter_by(listing_id=listing_id).delete(synchronize_session=False)
+    Bookmark.query.filter_by(listing_id=listing_id).delete(synchronize_session=False)
     Notification.query.filter(
         Notification.student_id == listing.seller_id,
         Notification.kind == 'listing',
         Notification.body.contains(listing.title)
     ).delete(synchronize_session=False)
+
     for filename in (listing.image_names or '').split('|'):
         if filename:
-            try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
-            except Exception: pass
-    db.session.delete(listing)
+            try:
+                (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    # Use a direct database DELETE for the parent row after all known foreign
+    # key children have been removed. The transaction is still controlled by
+    # the caller, so commit/rollback behavior is unchanged.
+    db.session.execute(
+        db.text('DELETE FROM listing WHERE id = :listing_id'),
+        {'listing_id': listing_id}
+    )
 
 @app.route('/listing/<int:listing_id>/delete', methods=['POST'])
 @student_required
@@ -1594,26 +1607,6 @@ def admin_logout():
 @admin_required
 def admin_dashboard():
     return render_template('admin_dashboard.html', students=Student.query.order_by(Student.id.desc()).all(), listings=Listing.query.order_by(Listing.id.desc()).all())
-
-@app.route('/admin/listing/<int:listing_id>')
-@admin_required
-def admin_listing_detail(listing_id):
-    listing = db.session.get(Listing, listing_id) or abort(404)
-    category = Category.query.filter_by(name=listing.category).first()
-    specs = {}
-    try:
-        raw_specs = json.loads(listing.specifications or '{}')
-        if isinstance(raw_specs, dict):
-            specs = raw_specs
-    except Exception:
-        specs = {}
-    tips = category_tips(category) if category else DEFAULT_BUYING_TIPS['Other']
-    return render_template(
-        'admin_listing_detail.html',
-        listing=listing,
-        specs=specs,
-        buying_tips=tips,
-    )
 
 @app.route('/admin/communication', methods=['GET', 'POST'])
 @admin_required
