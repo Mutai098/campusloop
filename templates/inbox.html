@@ -100,7 +100,9 @@
     }else if(!item.blocked_by_other){
       menuActions+='<form method="post" action="'+actionUrl+'"><input type="hidden" name="action" value="block"><button type="submit" class="context-danger">Block @'+esc(item.username)+'</button></form>';
     }
-    row.innerHTML='<a class="conversation-card" data-chat-link href="'+chatUrl+'"><div class="conversation-avatar">'+avatar+'</div><div class="conversation-main"><div><h3>'+esc(item.listing_title)+'</h3><small>@'+esc(item.username)+'</small></div><p data-preview>'+esc(preview)+'</p></div></a><div class="conversation-card-actions"><div class="conversation-unread hidden" data-unread></div><button type="button" class="conversation-more" data-menu-button aria-label="Conversation actions" aria-expanded="false">⋮</button></div><div class="conversation-context-menu" data-menu hidden>'+menuActions+'</div>';
+    const unread=Number(item.unread||0);
+    row.className='conversation-card-shell'+(unread>0?' unread':'')+((item.blocked_by_me||item.blocked_by_other)?' blocked-conversation':'');
+    row.innerHTML='<a class="conversation-card" data-chat-link href="'+chatUrl+'"><div class="conversation-avatar">'+avatar+'</div><div class="conversation-main"><div><h3>'+esc(item.listing_title)+'</h3><small>@'+esc(item.username)+'</small></div><p data-preview>'+esc(preview)+'</p></div></a><div class="conversation-card-actions"><div class="conversation-unread'+(unread<1?' hidden':'')+'" data-unread>'+ (unread>99?'99+':String(unread)) +'</div><button type="button" class="conversation-more" data-menu-button aria-label="Conversation actions" aria-expanded="false">⋮</button></div><div class="conversation-context-menu" data-menu hidden>'+menuActions+'</div>';
     return row;
   }
 
@@ -122,7 +124,8 @@
 
   async function poll(){
     try{
-      const r=await fetch(stateUrl,{cache:'no-store'});
+      const separator=stateUrl.indexOf('?')>=0?'&':'?';
+      const r=await fetch(stateUrl+separator+'_ts='+Date.now(),{cache:'no-store',credentials:'same-origin'});
       if(!r.ok)return;
       const d=await r.json();
       const items=d.conversations||{};
@@ -143,7 +146,9 @@
     }catch(e){}
   }
   poll();
-  setInterval(poll,2500);
+  setInterval(poll,2000);
+  window.addEventListener('focus',poll,{passive:true});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')poll();});
 })();
 </script>
 {% endblock %}

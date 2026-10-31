@@ -1387,8 +1387,13 @@ def inbox_state():
         user_state = conversation_user_state(c.id, sid)
         if user_state and user_state.hidden:
             latest_any = Message.query.filter_by(conversation_id=c.id).order_by(Message.id.desc()).first()
-            if not latest_any or latest_any.sender_id == sid or latest_any.id <= (user_state.cleared_through_message_id or 0):
-                continue
+            if latest_any and latest_any.sender_id != sid and latest_any.id > (user_state.cleared_through_message_id or 0):
+                # A genuinely new incoming message revives a conversation that this user
+                # previously deleted/hidden. It must appear live in Inbox without refresh.
+                user_state.hidden = False
+            else:
+                if not latest_any or latest_any.sender_id == sid or latest_any.id <= (user_state.cleared_through_message_id or 0):
+                    continue
         read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
         last_read_id = read_state.last_read_message_id if read_state else 0
         cleared_through = user_state.cleared_through_message_id if user_state else 0
