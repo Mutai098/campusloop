@@ -150,6 +150,35 @@ def listing_is_new(listing):
     created = listing.created_at
     return bool(created and created >= (now - timedelta(hours=24)))
 
+def global_inbox_new_count(student_id):
+    if not student_id:
+        return 0
+    seen = InboxSeen.query.filter_by(student_id=student_id).first()
+    last_seen_id = seen.last_seen_message_id if seen else 0
+    conversation_ids = db.session.query(Conversation.id).filter(
+        (Conversation.buyer_id == student_id) | (Conversation.seller_id == student_id)
+    ).subquery()
+    return Message.query.filter(
+        Message.conversation_id.in_(conversation_ids),
+        Message.sender_id != student_id,
+        Message.id > (last_seen_id or 0),
+    ).count()
+
+def mark_global_inbox_seen(student_id):
+    if not student_id:
+        return
+    latest = db.session.query(db.func.max(Message.id)).join(
+        Conversation, Message.conversation_id == Conversation.id
+    ).filter(
+        (Conversation.buyer_id == student_id) | (Conversation.seller_id == student_id)
+    ).scalar() or 0
+    seen = InboxSeen.query.filter_by(student_id=student_id).first()
+    if not seen:
+        db.session.add(InboxSeen(student_id=student_id, last_seen_message_id=latest))
+    elif latest > (seen.last_seen_message_id or 0):
+        seen.last_seen_message_id = latest
+    db.session.commit()
+
 @app.context_processor
 def inject_market_helpers():
     return {'category_specs': category_specs, 'category_tips': category_tips, 'spec_input_key': spec_input_key, 'listing_is_new': listing_is_new}
@@ -161,17 +190,7 @@ def inject_student_context():
     return {
         'nav_student': student,
         'student_can_post': bool(student and student.status == 'approved' and student.email_verified and student.phone_verified),
-        'inbox_unread_count': (
-            sum(
-                sum(1 for m in c.messages if m.sender_id != session.get('student_id') and m.id > (
-                    (ConversationRead.query.filter_by(conversation_id=c.id, student_id=session.get('student_id')).first().last_read_message_id
-                     if ConversationRead.query.filter_by(conversation_id=c.id, student_id=session.get('student_id')).first() else 0)
-                ))
-                for c in Conversation.query.filter(
-                    (Conversation.buyer_id == session.get('student_id')) | (Conversation.seller_id == session.get('student_id'))
-                ).all()
-            ) if session.get('student_id') else 0
-        ),
+        'inbox_unread_count': (global_inbox_new_count(session.get('student_id')) if session.get('student_id') else 0),
         'notification_unread_count': (Notification.query.filter_by(student_id=session.get('student_id'), is_read=False).filter(Notification.kind != 'message').count() if session.get('student_id') else 0),
         'site_contact': SiteSetting.query.first() if 'SiteSetting' in globals() else None,
     }
@@ -286,6 +305,13 @@ class ConversationRead(db.Model):
     last_read_message_id = db.Column(db.Integer, nullable=True)
     updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now(), nullable=False)
     __table_args__ = (db.UniqueConstraint('conversation_id', 'student_id', name='uq_conversation_read_account'),)
+
+class InboxSeen(db.Model):
+    __tablename__ = 'inbox_seen'
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False, unique=True)
+    last_seen_message_id = db.Column(db.Integer, nullable=True, default=0)
+    updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now(), nullable=False)
 
 class Message(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -1154,6 +1180,9 @@ def inbox():
     conversations = Conversation.query.filter((Conversation.buyer_id == sid) | (Conversation.seller_id == sid)).order_by(Conversation.updated_at.desc()).all()
     if q:
         conversations=[c for c in conversations if q in c.listing.title.lower() or q in (c.seller if c.buyer_id==sid else c.buyer).username.lower() or (c.messages[-1].body.lower() if c.messages else '').find(q)>=0]
+    # Visiting Inbox clears only the GLOBAL new-message badge.
+    # Per-conversation unread counts remain unchanged until that conversation is opened.
+    mark_global_inbox_seen(sid)
     for c in conversations:
         other = c.seller if c.buyer_id == sid else c.buyer
         read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
@@ -1296,8 +1325,9 @@ def inbox_state():
             'unread': sum(1 for m in c.messages if m.sender_id != sid and m.id > last_read_id),
             'total': len(c.messages),
         }
-    unread = sum(item['unread'] for item in state.values())
-    return {'message_count': unread, 'conversations': state}
+    # Global badge counts only messages received SINCE the last time Inbox was visited.
+    # Conversation-specific unread counts remain independent and are returned above.
+    return {'message_count': global_inbox_new_count(sid), 'conversations': state}
 
 @app.route('/api/conversation/<int:conversation_id>/state')
 @student_required
