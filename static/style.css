@@ -309,3 +309,26 @@
   .conversation-page .chat-image-preview{padding:0 0 6px}
   .conversation-page .typing-indicator{margin-left:41px}
 }
+
+/* Latest mobile chat fixes */
+.conversation-page input[type=file]{display:none!important}
+.conversation-header{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px}
+.conversation-back-button,.conversation-call-button{width:42px;height:42px;border:0;border-radius:50%;background:transparent;color:var(--ink);display:grid;place-items:center;text-decoration:none;cursor:pointer}
+.conversation-back-button:hover,.conversation-call-button:hover{background:#edf3ef}
+.conversation-back-button svg,.conversation-call-button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.conversation-header-actions{display:flex;justify-content:flex-end;align-items:center}
+.conversation-person{min-width:0}
+.message-compose.sending .message-compose-box{opacity:.94}
+.send-progress{display:flex;align-items:center;justify-content:flex-end;gap:4px;height:10px;margin-top:5px}
+.send-progress span{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55;animation:typingDot 1s infinite ease-in-out}
+.send-progress span:nth-child(2){animation-delay:.14s}.send-progress span:nth-child(3){animation-delay:.28s}
+.send-failed{outline:2px solid #c65b63}
+.send-failed-note{font-size:.68rem;margin-top:4px;color:#ffdfe2}
+@media(max-width:700px){
+  .conversation-page .conversation-header{grid-template-columns:42px minmax(0,1fr) 42px;position:sticky;top:0}
+  .conversation-page .conversation-header .conversation-person{justify-content:flex-start}
+  .conversation-page .conversation-header .conversation-avatar-large{width:46px;height:46px;flex-basis:46px}
+  .conversation-page .conversation-header h1{font-size:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .conversation-page .message-thread{padding-bottom:126px}
+  .conversation-page .message-compose{padding-bottom:max(8px,env(safe-area-inset-bottom));}
+}

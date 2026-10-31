@@ -1,1 +1,87 @@
-{% extends 'base.html' %}{% block title %}Inbox | CampusLoop{% endblock %}{% block content %}<section class="section-head"><div><p class="eyebrow">CAMPUS CONVERSATIONS</p><h1>Inbox</h1><p class="muted">Message fellow students about products and keep the conversation linked to the listing.</p></div></section><form class="market-search compact-search" method="get" action="{{ url_for('inbox') }}"><input name="q" value="{{ q }}" placeholder="Search conversations or usernames..."><button class="button primary" type="submit">Search</button>{% if q %}<a class="button light" href="{{ url_for('inbox') }}">Clear</a>{% endif %}</form><section class="inbox-list" id="inboxList">{% for c in conversations %}{% set other = c.seller if c.buyer_id == current_id else c.buyer %}<a class="conversation-card{% if c.inbox_unread_messages %} unread{% endif %}" data-conversation-id="{{ c.id }}" href="{{ url_for('conversation_view', conversation_id=c.id) }}"><div class="conversation-avatar">{% if other.profile_picture %}<img src="{{ url_for('profile_image', filename=other.profile_picture) }}" alt="{{ other.full_name }}">{% else %}{{ other.full_name[:1]|upper }}{% endif %}</div><div class="conversation-main"><div><h3>{{ c.listing.title }}</h3><small>@{{ other.username }}</small></div><p>{% if c.messages %}{{ (c.messages[-1].body[:100] if c.messages[-1].body else '📷 Photo') }}{% else %}Start the conversation about this listing.{% endif %}</p></div><div class="conversation-unread{% if not c.inbox_unread_messages %} hidden{% endif %}" data-unread>{{ c.inbox_unread_messages if c.inbox_unread_messages < 100 else '99+' }}</div></a>{% else %}<div class="empty"><div class="empty-icon">✉</div><h3>Your inbox is empty</h3><p>Open a product and message its seller to start a conversation.</p><a class="button primary" href="{{ url_for('home') }}">Browse marketplace</a></div>{% endfor %}</section><script>(function(){const rows=document.querySelectorAll('[data-conversation-id]');if(!rows.length)return;async function poll(){try{const r=await fetch('{{ url_for('inbox_state') }}',{cache:'no-store'});if(!r.ok)return;const d=await r.json();rows.forEach(function(row){const item=d.conversations && d.conversations[row.dataset.conversationId];if(!item)return;const badge=row.querySelector('[data-unread]');if(!badge)return;const count=item.unread||0;badge.textContent=count>99?'99+':count;badge.classList.toggle('hidden',count<1);row.classList.toggle('unread',count>0);});}catch(e){}}poll();setInterval(poll,3000);})();</script>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Inbox | CampusLoop{% endblock %}
+{% block content %}
+<section class="section-head">
+  <div>
+    <p class="eyebrow">CAMPUS CONVERSATIONS</p>
+    <h1>Inbox</h1>
+    <p class="muted">Message fellow students about products and keep the conversation linked to the listing.</p>
+  </div>
+</section>
+<form class="market-search compact-search" method="get" action="{{ url_for('inbox') }}">
+  <input name="q" value="{{ q }}" placeholder="Search conversations or usernames...">
+  <button class="button primary" type="submit">Search</button>
+  {% if q %}<a class="button light" href="{{ url_for('inbox') }}">Clear</a>{% endif %}
+</form>
+<section class="inbox-list" id="inboxList">
+  {% for c in conversations %}
+    {% set other = c.seller if c.buyer_id == current_id else c.buyer %}
+    <a class="conversation-card{% if c.inbox_unread_messages %} unread{% endif %}" data-conversation-id="{{ c.id }}" data-updated-at="{{ c.updated_at.isoformat() if c.updated_at else '' }}" href="{{ url_for('conversation_view', conversation_id=c.id) }}">
+      <div class="conversation-avatar">
+        {% if other.profile_picture %}<img src="{{ url_for('profile_image', filename=other.profile_picture) }}" alt="{{ other.full_name }}">{% else %}{{ other.full_name[:1]|upper }}{% endif %}
+      </div>
+      <div class="conversation-main">
+        <div><h3>{{ c.listing.title }}</h3><small>@{{ other.username }}</small></div>
+        <p>{% if c.messages %}{{ (c.messages[-1].body[:100] if c.messages[-1].body else '📷 Photo') }}{% else %}Start the conversation about this listing.{% endif %}</p>
+      </div>
+      <div class="conversation-unread{% if not c.inbox_unread_messages %} hidden{% endif %}" data-unread>{{ c.inbox_unread_messages if c.inbox_unread_messages < 100 else '99+' }}</div>
+    </a>
+  {% else %}
+    <div class="empty"><div class="empty-icon">✉</div><h3>Your inbox is empty</h3><p>Open a product and message its seller to start a conversation.</p><a class="button primary" href="{{ url_for('home') }}">Browse marketplace</a></div>
+  {% endfor %}
+</section>
+<script>
+(function(){
+  const list=document.getElementById('inboxList');
+  if(!list)return;
+  function esc(v){const d=document.createElement('div');d.textContent=v||'';return d.innerHTML;}
+  function createRow(id,item){
+    const row=document.createElement('a');
+    row.className='conversation-card '+(Number(item.unread||0)?'unread':'');
+    row.dataset.conversationId=id;
+    row.dataset.updatedAt=item.updated_at||'';
+    row.href='/inbox/'+id;
+    const avatar=item.profile_image_url?'<img src="'+esc(item.profile_image_url)+'" alt="'+esc(item.full_name)+'">':esc((item.full_name||'?').slice(0,1).toUpperCase());
+    const count=Number(item.unread||0);
+    row.innerHTML='<div class="conversation-avatar">'+avatar+'</div><div class="conversation-main"><div><h3>'+esc(item.title)+'</h3><small>@'+esc(item.username)+'</small></div><p>'+esc(item.last_body||'')+'</p></div><div class="conversation-unread '+(count?'':'hidden')+'" data-unread>'+(count>99?'99+':count)+'</div>';
+    return row;
+  }
+  function sortRows(){
+    Array.from(list.querySelectorAll('[data-conversation-id]')).sort(function(a,b){return String(b.dataset.updatedAt||'').localeCompare(String(a.dataset.updatedAt||''));}).forEach(function(row){list.appendChild(row);});
+  }
+  async function poll(){
+    try{
+      const r=await fetch('{{ url_for('inbox_state') }}',{cache:'no-store'});
+      if(!r.ok)return;
+      const d=await r.json();
+      const states=d.conversations||{};
+      Object.keys(states).forEach(function(id){
+        const item=states[id];
+        let row=list.querySelector('[data-conversation-id="'+id+'"]');
+        if(!row){
+          row=createRow(id,item);
+          list.prepend(row);
+        }
+        row.dataset.updatedAt=item.updated_at||'';
+        const badge=row.querySelector('[data-unread]');
+        const count=Number(item.unread||0);
+        if(badge){badge.textContent=count>99?'99+':count;badge.classList.toggle('hidden',count<1);}
+        row.classList.toggle('unread',count>0);
+        const title=row.querySelector('h3');if(title)title.textContent=item.title||'';
+        const user=row.querySelector('small');if(user)user.textContent='@'+(item.username||'');
+        const body=row.querySelector('.conversation-main p');if(body)body.textContent=item.last_body||'';
+        const av=row.querySelector('.conversation-avatar');
+        if(av && item.profile_image_url){
+          let img=av.querySelector('img');
+          if(!img){av.innerHTML='';img=document.createElement('img');av.appendChild(img);}
+          img.src=item.profile_image_url;img.alt=item.full_name||'';
+        }
+      });
+      sortRows();
+    }catch(e){}
+  }
+  poll();
+  setInterval(poll,3000);
+})();
+</script>
+{% endblock %}
