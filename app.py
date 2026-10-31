@@ -1595,6 +1595,26 @@ def admin_logout():
 def admin_dashboard():
     return render_template('admin_dashboard.html', students=Student.query.order_by(Student.id.desc()).all(), listings=Listing.query.order_by(Listing.id.desc()).all())
 
+@app.route('/admin/listing/<int:listing_id>')
+@admin_required
+def admin_listing_detail(listing_id):
+    listing = db.session.get(Listing, listing_id) or abort(404)
+    category = Category.query.filter_by(name=listing.category).first()
+    specs = {}
+    try:
+        raw_specs = json.loads(listing.specifications or '{}')
+        if isinstance(raw_specs, dict):
+            specs = raw_specs
+    except Exception:
+        specs = {}
+    tips = category_tips(category) if category else DEFAULT_BUYING_TIPS['Other']
+    return render_template(
+        'admin_listing_detail.html',
+        listing=listing,
+        specs=specs,
+        buying_tips=tips,
+    )
+
 @app.route('/admin/communication', methods=['GET', 'POST'])
 @admin_required
 def admin_communication():

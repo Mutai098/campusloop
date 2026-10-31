@@ -1,0 +1,100 @@
+{% extends 'admin_base.html' %}
+{% block title %}{{ listing.title }} | Admin product{% endblock %}
+{% block content %}
+<div class="admin-head">
+  <div>
+    <p class="eyebrow">PRODUCT REVIEW</p>
+    <h1>{{ listing.title }}</h1>
+    <p class="muted">Admin-only product view. This page does not use the student marketplace layout.</p>
+  </div>
+  <div class="manager-actions">
+    <a class="button light" href="{{ url_for('admin_dashboard') }}">← Back to overview</a>
+    {% if listing.status == 'approved' %}
+      <form method="post" action="{{ url_for('admin_listing_action', listing_id=listing.id, action='reject') }}" onsubmit="return confirm('Reject this listing? The student will receive a rejection email.');">
+        <button class="button" style="background:#ffe8e8;color:#9b2633" type="submit">Reject listing</button>
+      </form>
+    {% elif listing.status == 'rejected' %}
+      <form method="post" action="{{ url_for('admin_listing_action', listing_id=listing.id, action='delete') }}" onsubmit="return confirm('Permanently delete this rejected listing from the database?');">
+        <button class="button" style="background:#ffe8e8;color:#9b2633" type="submit">Delete listing</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<section class="admin-product-layout">
+  <div>
+    <div class="admin-product-gallery">
+      {% set raw_images = listing.image_names or '' %}
+      {% set pics = raw_images.split('|') %}
+      {% for pic in pics if pic %}
+        <img src="{{ url_for('product_image', filename=pic) }}" alt="{{ listing.title }} photo">
+      {% else %}
+        <div class="admin-product-placeholder">No product photos</div>
+      {% endfor %}
+    </div>
+
+    <div class="panel admin-product-section">
+      <h2>Description</h2>
+      <p class="admin-product-description">{{ listing.description or 'No description provided.' }}</p>
+    </div>
+
+    <div class="panel admin-product-section">
+      <h2>Features &amp; details</h2>
+      <div class="spec-grid">
+        <div><small>Condition</small><b>{{ listing.condition or 'Not specified' }}</b></div>
+        <div><small>Negotiable</small><b>{{ 'Yes' if listing.negotiable else 'No' }}</b></div>
+        {% for key,value in specs.items() %}
+          <div><small>{{ key }}</small><b>{{ value }}</b></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <aside class="admin-product-sidebar">
+    <div class="panel">
+      <div class="admin-product-status-row">
+        <span class="detail-category">{{ listing.category }}</span>
+        {% if listing.status == 'approved' and listing_is_new(listing) %}<span class="new-badge">NEW</span>{% endif %}
+        {% if listing.status == 'approved' %}<span class="status approved">Live</span>
+        {% elif listing.status == 'sold' %}<span class="status suspended">Sold</span>
+        {% elif listing.status == 'rejected' %}<span class="status rejected">Rejected</span>
+        {% else %}<span class="status {{ listing.status }}">{{ listing.status|replace('_',' ')|title }}</span>{% endif %}
+      </div>
+      <h2 class="admin-product-price">KSh {{ '{:,.0f}'.format(listing.price or 0) }}</h2>
+      <p class="muted">{% if listing.negotiable %}Negotiable{% else %}Fixed asking price{% endif %}</p>
+      <div class="admin-product-meta">
+        <div><small>Views</small><b>{{ listing.views or 0 }}</b></div>
+        <div><small>Created</small><b>{{ listing.created_at.strftime('%d %b %Y, %I:%M %p') if listing.created_at else '—' }}</b></div>
+        <div><small>Location</small><b>{{ listing.location.name if listing.location else 'Not set' }}</b></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Seller</h2>
+      <div class="admin-seller-card">
+        <span class="seller-avatar seller-avatar-large">
+          {% if listing.seller and listing.seller.profile_picture %}<img src="{{ url_for('profile_image', filename=listing.seller.profile_picture) }}" alt="">
+          {% elif listing.seller and listing.seller.full_name %}{{ listing.seller.full_name[:1]|upper }}{% else %}?{% endif %}
+        </span>
+        <div>
+          <b>{{ listing.seller.full_name if listing.seller else 'Unknown seller' }}</b>
+          {% if listing.seller and listing.seller.username %}<small>@{{ listing.seller.username }}</small>{% endif %}
+          {% if listing.seller and listing.seller.email %}<small>{{ listing.seller.email }}</small>{% endif %}
+          {% if listing.seller and listing.seller.phone %}<small>{{ listing.seller.phone }}</small>{% endif %}
+        </div>
+      </div>
+    </div>
+
+    {% if listing.payment %}
+    <div class="panel">
+      <h2>Payment</h2>
+      <div class="admin-product-meta">
+        <div><small>Fee</small><b>KSh {{ listing.payment.amount }}</b></div>
+        <div><small>Status</small><b>{{ listing.payment.status|replace('_',' ')|title }}</b></div>
+        {% if listing.payment.mpesa_receipt %}<div><small>M-Pesa receipt</small><b>{{ listing.payment.mpesa_receipt }}</b></div>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </aside>
+</section>
+{% endblock %}
