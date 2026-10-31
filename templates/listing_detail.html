@@ -19,7 +19,7 @@
         {% elif blocked_by_other %}
           <div class="blocked-contact-notice">This seller blocked you. Chat and calls are unavailable.</div>
         {% else %}
-          <form method="post" action="{{ url_for('start_message', listing_id=listing.id) }}"><input type="hidden" name="body" value="Hi, is this item still available?"><button class="contact-button outline" type="submit">▰ Chat</button></form>
+          <form method="get" action="{{ url_for('start_message', listing_id=listing.id) }}"><input type="hidden" name="body" value="Hi, is this item still available?"><button class="contact-button outline" type="submit">▰ Chat</button></form>
           {% if listing.seller and listing.seller.phone %}<a class="contact-button primary-contact" href="tel:{{ listing.seller.phone }}">☎ Call</a>{% endif %}
         {% endif %}
       {% elif session.get('student_id') == listing.seller_id %}<a class="button light" href="{{ url_for('my_listings') }}">Manage my listing</a>

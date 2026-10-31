@@ -15,7 +15,6 @@ from markupsafe import escape
 import re
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import inspect, UniqueConstraint, or_
-from zoneinfo import ZoneInfo
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / '.env')
@@ -28,7 +27,19 @@ PROFILE_UPLOADS = UPLOAD_ROOT / 'profiles'
 MESSAGE_UPLOADS = UPLOAD_ROOT / 'messages'
 for folder in (INSTANCE_DIR, PRODUCT_UPLOADS, ID_UPLOADS, PROFILE_UPLOADS, MESSAGE_UPLOADS): folder.mkdir(parents=True, exist_ok=True)
 
+def eat_time(dt):
+    """Format stored UTC message timestamps as Kenya/East Africa time."""
+    if not dt:
+        return ''
+    if getattr(dt, 'tzinfo', None) is not None:
+        dt = dt.astimezone(timezone(timedelta(hours=3)))
+    else:
+        dt = dt + timedelta(hours=3)
+    return dt.strftime('%I:%M %p').lstrip('0')
+
+
 app = Flask(__name__)
+app.jinja_env.globals['eat_time'] = eat_time
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'change-this-campusloop-secret-before-deployment')
 app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///' + str(INSTANCE_DIR / 'campusloop.db'))
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
@@ -59,21 +70,6 @@ app.config['MPESA_TIMEOUT'] = int(os.getenv('MPESA_TIMEOUT', '30'))
 app.config['MPESA_BYPASS_STK'] = os.getenv('MPESA_BYPASS_STK', 'false').lower() == 'true'
 
 db = SQLAlchemy(app)
-
-# CampusLoop message times are displayed in Kenya / East Africa Time (EAT).
-EAT = ZoneInfo("Africa/Nairobi")
-
-def format_eat_time(value):
-    if not value:
-        return ""
-    # SQLAlchemy/server timestamps are stored as UTC-naive values.
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(EAT).strftime("%I:%M %p").lstrip("0")
-
-@app.template_filter("eat_time")
-def eat_time_filter(value):
-    return format_eat_time(value)
 ALLOWED = {'jpg', 'jpeg', 'png', 'webp'}
 
 DEFAULT_LOCATIONS = ['Kirima', 'G-town', 'Jilad', 'Sunrise', 'Tonnes', 'Runda', 'Kihuri', 'Castel']
@@ -398,11 +394,9 @@ def visible_messages_for(conversation, student_id):
 
 def remove_message_files(messages):
     for message in messages:
-        for filename in (message.image_name or '').split('|'):
-            filename = filename.strip()
-            if filename:
-                try: (MESSAGE_UPLOADS / filename).unlink(missing_ok=True)
-                except Exception: pass
+        if message.image_name:
+            try: (MESSAGE_UPLOADS / message.image_name).unlink(missing_ok=True)
+            except Exception: pass
 
 typing_state = {}
 
@@ -1270,51 +1264,18 @@ def conversation_view(conversation_id):
         user_state = conversation_user_state(conversation.id, session['student_id'], create=True)
         user_state.hidden = False
         body=request.form.get('body','').strip()
-        image_files=[f for f in request.files.getlist('images') if f and f.filename]
-        # Backward compatibility for an older single-photo form submission.
-        if not image_files:
-            legacy_file=request.files.get('image') or request.files.get('camera_image')
-            if legacy_file and legacy_file.filename:
-                image_files=[legacy_file]
-        if len(image_files)>5:
-            flash('You can send up to 5 photos at a time.', 'danger')
-            return redirect(url_for('conversation_view', conversation_id=conversation.id))
-        image_names=[]
+        image_file=request.files.get('image') or request.files.get('camera_image')
+        image_name=None
         try:
-            for image_file in image_files:
-                saved=save_message_image(image_file)
-                if saved:
-                    image_names.append(saved)
+            image_name=save_message_image(image_file) if image_file and image_file.filename else None
         except ValueError as exc:
-            for filename in image_names:
-                try: (MESSAGE_UPLOADS / filename).unlink(missing_ok=True)
-                except Exception: pass
             flash(str(exc), 'danger')
             return redirect(url_for('conversation_view', conversation_id=conversation.id))
-        if not body and not image_names:
+        if not body and not image_name:
             return redirect(url_for('conversation_view', conversation_id=conversation.id))
-
-        # Each photo is its own chat message so photos are never stacked into
-        # one message bubble. Text is also kept as its own message when both
-        # text and photos are sent together.
-        if body:
-            db.session.add(Message(
-                conversation_id=conversation.id,
-                sender_id=session['student_id'],
-                body=body,
-                image_name=None
-            ))
-        for filename in image_names:
-            db.session.add(Message(
-                conversation_id=conversation.id,
-                sender_id=session['student_id'],
-                body='',
-                image_name=filename
-            ))
-        db.session.flush()
-        conversation.updated_at=datetime.utcnow()
-        db.session.commit()
-        return redirect(url_for('conversation_view', conversation_id=conversation.id))
+        msg=Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body,image_name=image_name)
+        db.session.add(msg); db.session.flush(); conversation.updated_at=datetime.utcnow()
+        db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
     # Mark this conversation read for this student only. Other unopened conversations retain their own counts.
     visible_messages = visible_messages_for(conversation, session['student_id'])
     latest_message = visible_messages[-1] if visible_messages else None
@@ -1328,27 +1289,34 @@ def conversation_view(conversation_id):
         read_state.last_read_message_id = latest_message.id if latest_message else read_state.last_read_message_id
     db.session.commit()
     other=conversation.seller if session['student_id']==conversation.buyer_id else conversation.buyer
-    return render_template('conversation.html', conversation=conversation, visible_messages=visible_messages, other=other, current_id=session['student_id'], focus_message_id=(focus_message.id if focus_message else None), blocked=blocked, blocked_by_me=blocked_by_me, blocked_by_other=blocked_by_other)
+    return render_template('conversation.html', conversation=conversation, visible_messages=visible_messages, other=other, current_id=session['student_id'], focus_message_id=(focus_message.id if focus_message else None), blocked=blocked, blocked_by_me=blocked_by_me, blocked_by_other=blocked_by_other, draft=request.args.get('draft',''))
 
-@app.route('/message/<int:listing_id>', methods=['POST'])
+@app.route('/message/<int:listing_id>', methods=['GET','POST'])
 @student_required
 def start_message(listing_id):
+    """Open a chat and prepare the suggested message; never send it automatically."""
     listing=db.session.get(Listing, listing_id) or abort(404)
     if listing.status != 'approved': abort(404)
     if listing.seller_id == session['student_id']:
-        flash('This is your own listing.','warning'); return redirect(url_for('listing_detail', listing_id=listing.id))
+        flash('This is your own listing.','warning')
+        return redirect(url_for('listing_detail', listing_id=listing.id))
     if is_blocked_between(session['student_id'], listing.seller_id):
         flash('You cannot message this student because the conversation is blocked.', 'warning')
         return redirect(url_for('listing_detail', listing_id=listing.id))
     conversation=Conversation.query.filter_by(listing_id=listing.id, buyer_id=session['student_id']).first()
     if not conversation:
-        conversation=Conversation(listing_id=listing.id,buyer_id=session['student_id'],seller_id=listing.seller_id); db.session.add(conversation); db.session.flush()
+        conversation=Conversation(listing_id=listing.id,buyer_id=session['student_id'],seller_id=listing.seller_id)
+        db.session.add(conversation)
+        db.session.flush()
     user_state=conversation_user_state(conversation.id, session['student_id'], create=True)
     user_state.hidden=False
-    body=request.form.get('body','').strip()
-    if body:
-        db.session.add(Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body)); conversation.updated_at=datetime.utcnow()
-    db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
+    db.session.commit()
+    # The suggested text is only a draft in the reply box. It is not a Message row.
+    draft=request.values.get('body','').strip()
+    target=url_for('conversation_view', conversation_id=conversation.id)
+    if draft:
+        target += '?draft=' + quote(draft)
+    return redirect(target)
 
 @app.route('/student/<int:student_id>/unblock', methods=['POST'])
 @student_required
@@ -1491,18 +1459,7 @@ def conversation_state(conversation_id):
     blocked=blocked_by_me or blocked_by_other
     sid=session['student_id']
     visible_messages=visible_messages_for(c, sid)
-    messages=[{
-    'id':m.id,
-    'body':m.body or '',
-    'image_name':m.image_name or '',
-    'image_urls':[url_for('message_image', filename=fn) for fn in (m.image_name or '').split('|') if fn],
-    'download_urls':[url_for('message_image_download', filename=fn) for fn in (m.image_name or '').split('|') if fn],
-    'sender_id':m.sender_id,
-    'sender':m.sender.username,
-    'profile_picture':m.sender.profile_picture,
-    'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),
-    'time':format_eat_time(m.created_at) if m.created_at else ''
-} for m in visible_messages]
+    messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':eat_time(m.created_at)} for m in visible_messages]
     other_id=c.seller_id if sid==c.buyer_id else c.buyer_id
 
     # While the student is actively inside this conversation, every incoming
@@ -1580,11 +1537,6 @@ def profile_image(filename): return send_from_directory(PROFILE_UPLOADS, filenam
 @app.route('/uploads/messages/<path:filename>')
 @student_required
 def message_image(filename): return send_from_directory(MESSAGE_UPLOADS, filename)
-
-@app.route('/downloads/messages/<path:filename>')
-@student_required
-def message_image_download(filename):
-    return send_from_directory(MESSAGE_UPLOADS, filename, as_attachment=True, download_name=Path(filename).name)
 
 @app.route('/contact-us')
 @student_required

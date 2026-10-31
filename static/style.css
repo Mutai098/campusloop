@@ -633,64 +633,59 @@
 .conversation-page .message-thread{justify-content:flex-start!important;}
 .conversation-page .message-thread>.message-row:first-of-type{margin-top:auto;}
 
-/* Chat photo sending: up to five images with per-photo save action. */
-.message-images{display:flex;flex-wrap:wrap;gap:8px}
-.message-image-wrap{position:relative;display:inline-flex;flex-direction:column;align-items:stretch;gap:4px}
-.message-image-download{
-  display:block;
-  padding:4px 8px;
-  border-radius:8px;
-  background:rgba(23,61,49,.92);
-  color:#fff!important;
-  text-decoration:none!important;
-  font-size:.72rem;
-  font-weight:800;
-  text-align:center;
-}
-.chat-image-preview{display:flex;flex-wrap:wrap;gap:9px;padding-top:8px}
-.chat-preview-card{position:relative;display:inline-block}
-.chat-preview-card img{width:74px;height:74px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
-@media(max-width:700px){
-  .message-image-download{font-size:.68rem;padding:4px 7px}
-  .message-image{max-width:72vw!important}
-}
 
-/* Compact WhatsApp-style timestamps inside chat bubbles. */
-.message-bubble{
-  position:relative;
-  padding-bottom:5px;
-}
-.message-time{
-  display:block;
-  margin-top:3px;
-  text-align:right;
-  font-size:.64rem;
-  line-height:1;
-  font-weight:600;
-  opacity:.62;
-  white-space:nowrap;
-}
-.message-bubble.mine .message-time{
-  color:inherit;
-}
-.message-bubble.theirs .message-time{
-  color:inherit;
-}
-
-/* Final chat scroll fix: the thread itself owns vertical scrolling. */
-@media(max-width:700px){
-  .conversation-page .conversation-panel{
-    position:fixed!important;
-    inset:0!important;
-    height:100dvh!important;
-    min-height:0!important;
+/* Final CampusLoop chat layout: keep the global mobile header, chat header, thread and composer in separate stable layers. */
+@media (max-width:700px){
+  .conversation-page .top{
+    position:sticky!important;
+    top:0!important;
+    z-index:2000!important;
+    height:64px!important;
+    min-height:64px!important;
+  }
+  .conversation-page .wrap{
+    height:calc(100dvh - 64px)!important;
+    min-height:calc(100dvh - 64px)!important;
+    padding:0!important;
     overflow:hidden!important;
   }
-  .conversation-page .message-thread{
-    position:absolute!important;
+  .conversation-page .conversation-shell,
+  .conversation-page .conversation-panel{
+    height:100%!important;
+    min-height:0!important;
+    margin:0!important;
+    padding:0!important;
+    overflow:hidden!important;
+  }
+  .conversation-page .conversation-header{
+    position:fixed!important;
+    top:64px!important;
     left:0!important;
     right:0!important;
-    top:var(--chat-header-height,68px)!important;
+    z-index:1900!important;
+    display:grid!important;
+    grid-template-columns:38px 42px minmax(0,1fr) auto!important;
+    align-items:center!important;
+    column-gap:6px!important;
+    width:100%!important;
+    box-sizing:border-box!important;
+    margin:0!important;
+    padding:8px 10px!important;
+    background:rgba(248,250,248,.98)!important;
+    border-bottom:1px solid var(--line)!important;
+    backdrop-filter:blur(10px)!important;
+    -webkit-backdrop-filter:blur(10px)!important;
+  }
+  .conversation-page .conversation-header .conversation-back-button{grid-column:1!important;width:38px!important;height:38px!important;}
+  .conversation-page .conversation-header .conversation-avatar-large{grid-column:2!important;width:42px!important;height:42px!important;min-width:42px!important;min-height:42px!important;}
+  .conversation-page .conversation-person-details{grid-column:3!important;min-width:0!important;}
+  .conversation-page .conversation-header>.button,
+  .conversation-page .conversation-header>.disabled-call-button{grid-column:4!important;margin:0!important;}
+  .conversation-page .message-thread{
+    position:fixed!important;
+    left:0!important;
+    right:0!important;
+    top:calc(64px + var(--chat-header-height,58px))!important;
     bottom:calc(var(--chat-composer-height,70px) + var(--chat-keyboard-offset,0px))!important;
     width:auto!important;
     height:auto!important;
@@ -701,8 +696,8 @@
     display:flex!important;
     flex-direction:column!important;
     justify-content:flex-start!important;
-    align-items:stretch!important;
-    overflow-y:scroll!important;
+    align-content:stretch!important;
+    overflow-y:auto!important;
     overflow-x:hidden!important;
     -webkit-overflow-scrolling:touch!important;
     touch-action:pan-y!important;
@@ -710,51 +705,23 @@
     scroll-padding-top:12px!important;
     scroll-padding-bottom:18px!important;
   }
-  .conversation-page .message-thread>.message-row:first-of-type{
-    margin-top:0!important;
+  /* A short chat sits above the composer; once the thread is taller than the viewport, normal scrolling takes over. */
+  .conversation-page .message-thread>.message-row:first-of-type{margin-top:auto!important;}
+  .conversation-page .message-thread>.typing-indicator{flex:0 0 auto;}
+  .conversation-page .message-compose{
+    position:fixed!important;
+    left:0!important;
+    right:0!important;
+    bottom:var(--chat-keyboard-offset,0px)!important;
+    z-index:1950!important;
+    margin:0!important;
+    padding:8px 14px max(8px,env(safe-area-inset-bottom))!important;
+    background:rgba(248,250,248,.98)!important;
+    border-top:1px solid #e2e8e5!important;
+    box-shadow:0 -4px 14px rgba(18,61,49,.05)!important;
   }
-  .conversation-page .message-thread>.message-row{
-    flex:0 0 auto!important;
-    margin-top:0!important;
-  }
+  .conversation-page .message-compose .extra-button{display:none!important;}
+  .conversation-page .message-compose-box{min-height:54px!important;}
+  .conversation-page .message-bubble{max-width:82%!important;}
+  .conversation-page .message-bubble time{display:block!important;text-align:right!important;font-size:.66rem!important;line-height:1.1!important;opacity:.7!important;margin-top:3px!important;}
 }
-
-/* Full-size photo viewer inside the chat. */
-.chat-photo-link{display:block;text-decoration:none}
-.chat-photo-link .message-image{cursor:zoom-in}
-.chat-photo-lightbox{
-  position:fixed;
-  inset:0;
-  z-index:5000;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  padding:24px;
-  background:rgba(8,18,15,.92);
-}
-.chat-photo-lightbox[hidden]{display:none!important}
-.chat-photo-lightbox img{
-  max-width:96vw;
-  max-height:92vh;
-  width:auto;
-  height:auto;
-  object-fit:contain;
-  border-radius:12px;
-  box-shadow:0 15px 50px rgba(0,0,0,.4);
-}
-.chat-photo-lightbox-close{
-  position:absolute;
-  top:16px;
-  right:16px;
-  width:44px;
-  height:44px;
-  border:0;
-  border-radius:50%;
-  background:rgba(255,255,255,.16);
-  color:#fff;
-  font-size:30px;
-  line-height:1;
-  cursor:pointer;
-}
-body.chat-photo-open{overflow:hidden!important}
-.photo-only-bubble{padding-top:9px!important;padding-bottom:6px!important}
