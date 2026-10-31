@@ -676,3 +676,85 @@
 .message-bubble.theirs .message-time{
   color:inherit;
 }
+
+/* Final chat scroll fix: the thread itself owns vertical scrolling. */
+@media(max-width:700px){
+  .conversation-page .conversation-panel{
+    position:fixed!important;
+    inset:0!important;
+    height:100dvh!important;
+    min-height:0!important;
+    overflow:hidden!important;
+  }
+  .conversation-page .message-thread{
+    position:absolute!important;
+    left:0!important;
+    right:0!important;
+    top:var(--chat-header-height,68px)!important;
+    bottom:calc(var(--chat-composer-height,70px) + var(--chat-keyboard-offset,0px))!important;
+    width:auto!important;
+    height:auto!important;
+    min-height:0!important;
+    max-height:none!important;
+    margin:0!important;
+    padding:12px 12px 18px!important;
+    display:flex!important;
+    flex-direction:column!important;
+    justify-content:flex-start!important;
+    align-items:stretch!important;
+    overflow-y:scroll!important;
+    overflow-x:hidden!important;
+    -webkit-overflow-scrolling:touch!important;
+    touch-action:pan-y!important;
+    overscroll-behavior-y:contain!important;
+    scroll-padding-top:12px!important;
+    scroll-padding-bottom:18px!important;
+  }
+  .conversation-page .message-thread>.message-row:first-of-type{
+    margin-top:0!important;
+  }
+  .conversation-page .message-thread>.message-row{
+    flex:0 0 auto!important;
+    margin-top:0!important;
+  }
+}
+
+/* Full-size photo viewer inside the chat. */
+.chat-photo-link{display:block;text-decoration:none}
+.chat-photo-link .message-image{cursor:zoom-in}
+.chat-photo-lightbox{
+  position:fixed;
+  inset:0;
+  z-index:5000;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:24px;
+  background:rgba(8,18,15,.92);
+}
+.chat-photo-lightbox[hidden]{display:none!important}
+.chat-photo-lightbox img{
+  max-width:96vw;
+  max-height:92vh;
+  width:auto;
+  height:auto;
+  object-fit:contain;
+  border-radius:12px;
+  box-shadow:0 15px 50px rgba(0,0,0,.4);
+}
+.chat-photo-lightbox-close{
+  position:absolute;
+  top:16px;
+  right:16px;
+  width:44px;
+  height:44px;
+  border:0;
+  border-radius:50%;
+  background:rgba(255,255,255,.16);
+  color:#fff;
+  font-size:30px;
+  line-height:1;
+  cursor:pointer;
+}
+body.chat-photo-open{overflow:hidden!important}
+.photo-only-bubble{padding-top:9px!important;padding-bottom:6px!important}

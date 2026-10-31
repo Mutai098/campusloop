@@ -22,23 +22,60 @@
 
     <div class="message-thread" id="messageThread" aria-live="polite">
       {% for m in visible_messages %}
-        <div class="message-row {{ 'mine' if m.sender_id == current_id else 'theirs' }}" data-message-id="{{ m.id }}">
-          {% if m.sender_id != current_id %}
-            <div class="message-avatar">
-              {% if m.sender.profile_picture %}<img src="{{ url_for('profile_image', filename=m.sender.profile_picture) }}" alt="{{ m.sender.full_name }}">{% else %}{{ m.sender.full_name[:1]|upper }}{% endif %}
+        {% set image_names = (m.image_name or '').split('|') | select | list %}
+        {% if image_names|length > 1 %}
+          {% if m.body %}
+            <div class="message-row {{ 'mine' if m.sender_id == current_id else 'theirs' }}" data-message-id="{{ m.id }}">
+              {% if m.sender_id != current_id %}
+                <div class="message-avatar">
+                  {% if m.sender.profile_picture %}<img src="{{ url_for('profile_image', filename=m.sender.profile_picture) }}" alt="{{ m.sender.full_name }}">{% else %}{{ m.sender.full_name[:1]|upper }}{% endif %}
+                </div>
+              {% endif %}
+              <div class="message-bubble {{ 'mine' if m.sender_id == current_id else 'theirs' }}">
+                <p>{{ m.body }}</p>
+                <span class="message-time">{{ m.created_at.strftime('%I:%M %p').lstrip('0') if m.created_at else '' }}</span>
+              </div>
             </div>
           {% endif %}
-          <div class="message-bubble {{ 'mine' if m.sender_id == current_id else 'theirs' }}">
-            {% for image_name in (m.image_name or '').split('|') if image_name %}
-              <div class="message-image-wrap">
-                <img class="message-image" src="{{ url_for('message_image', filename=image_name) }}" alt="Photo sent in chat">
-                <a class="message-image-download" href="{{ url_for('message_image_download', filename=image_name) }}" download aria-label="Save photo">Save photo</a>
+          {% for image_name in image_names %}
+            <div class="message-row {{ 'mine' if m.sender_id == current_id else 'theirs' }}" data-message-id="{{ m.id }}-img-{{ loop.index }}">
+              {% if m.sender_id != current_id %}
+                <div class="message-avatar">
+                  {% if m.sender.profile_picture %}<img src="{{ url_for('profile_image', filename=m.sender.profile_picture) }}" alt="{{ m.sender.full_name }}">{% else %}{{ m.sender.full_name[:1]|upper }}{% endif %}
+                </div>
+              {% endif %}
+              <div class="message-bubble {{ 'mine' if m.sender_id == current_id else 'theirs' }} photo-only-bubble">
+                <div class="message-image-wrap">
+                  <a href="{{ url_for('message_image', filename=image_name) }}" class="chat-photo-link" data-full-image="{{ url_for('message_image', filename=image_name) }}">
+                    <img class="message-image" src="{{ url_for('message_image', filename=image_name) }}" alt="Photo sent in chat">
+                  </a>
+                  <a class="message-image-download" href="{{ url_for('message_image_download', filename=image_name) }}" download aria-label="Save photo">Save photo</a>
+                </div>
+                <span class="message-time">{{ m.created_at.strftime('%I:%M %p').lstrip('0') if m.created_at else '' }}</span>
               </div>
-            {% endfor %}
-            {% if m.body %}<p>{{ m.body }}</p>{% endif %}
-            <span class="message-time">{{ m.created_at.strftime('%I:%M %p').lstrip('0') if m.created_at else '' }}</span>
+            </div>
+          {% endfor %}
+        {% else %}
+          <div class="message-row {{ 'mine' if m.sender_id == current_id else 'theirs' }}" data-message-id="{{ m.id }}">
+            {% if m.sender_id != current_id %}
+              <div class="message-avatar">
+                {% if m.sender.profile_picture %}<img src="{{ url_for('profile_image', filename=m.sender.profile_picture) }}" alt="{{ m.sender.full_name }}">{% else %}{{ m.sender.full_name[:1]|upper }}{% endif %}
+              </div>
+            {% endif %}
+            <div class="message-bubble {{ 'mine' if m.sender_id == current_id else 'theirs' }}">
+              {% if image_names|length == 1 %}
+                <div class="message-image-wrap">
+                  <a href="{{ url_for('message_image', filename=image_names[0]) }}" class="chat-photo-link" data-full-image="{{ url_for('message_image', filename=image_names[0]) }}">
+                    <img class="message-image" src="{{ url_for('message_image', filename=image_names[0]) }}" alt="Photo sent in chat">
+                  </a>
+                  <a class="message-image-download" href="{{ url_for('message_image_download', filename=image_names[0]) }}" download aria-label="Save photo">Save photo</a>
+                </div>
+              {% endif %}
+              {% if m.body %}<p>{{ m.body }}</p>{% endif %}
+              <span class="message-time">{{ m.created_at.strftime('%I:%M %p').lstrip('0') if m.created_at else '' }}</span>
+            </div>
           </div>
-        </div>
+        {% endif %}
       {% else %}
         <p class="muted empty-chat-note">No messages yet.</p>
       {% endfor %}
@@ -49,6 +86,11 @@
       <span class="chat-new-count" id="chatNewCount">1</span>
       <span class="chat-new-arrow" aria-hidden="true">↓</span>
     </button>
+
+    <div class="chat-photo-lightbox" id="chatPhotoLightbox" hidden aria-hidden="true">
+      <button type="button" class="chat-photo-lightbox-close" id="chatPhotoLightboxClose" aria-label="Close photo">×</button>
+      <img id="chatPhotoLightboxImage" src="" alt="Full size chat photo">
+    </div>
 
     {% if blocked_by_me %}
       <div class="blocked-chat-banner blocked-by-me">You blocked this student. Replies and calls are disabled.</div>
@@ -177,7 +219,7 @@
         const downloads=m.download_urls||[];
         return urls.map(function(url,i){
           const dl=downloads[i]||url;
-          return '<div class="message-image-wrap"><img class="message-image" src="'+esc(url)+'" alt="Photo sent in chat"><a class="message-image-download" href="'+esc(dl)+'" download aria-label="Save photo">Save photo</a></div>';
+          return '<div class="message-image-wrap"><a href="'+esc(url)+'" class="chat-photo-link" data-full-image="'+esc(url)+'"><img class="message-image" src="'+esc(url)+'" alt="Photo sent in chat"></a><a class="message-image-download" href="'+esc(dl)+'" download aria-label="Save photo">Save photo</a></div>';
         }).join('');
       }
       function avatarMarkup(m){return '<div class="message-avatar">'+(m.profile_image_url?'<img src="'+esc(m.profile_image_url)+'" alt="">':esc((m.sender||'?').slice(0,1).toUpperCase()))+'</div>';}
@@ -219,15 +261,56 @@
         thread.querySelectorAll('.message-row').forEach(function(el){el.remove();});
         thread.querySelector('.empty-chat-note')?.remove();
         messages.forEach(function(m){
-          const row=document.createElement('div');
           const mine=m.sender_id==={{ current_id }};
-          row.className='message-row '+(mine?'mine':'theirs');
-          row.dataset.messageId=m.id;
-          row.innerHTML=(mine?'':avatarMarkup(m))+'<div class="message-bubble '+(mine?'mine':'theirs')+'">'+imageMarkup(m)+(m.body?'<p>'+esc(m.body)+'</p>':'')+'<span class="message-time">'+esc(formatMessageTime(m.time))+'</span></div>';
-          thread.insertBefore(row,typingIndicator);
+          const urls=m.image_urls||((m.image_url)?[m.image_url]:[]);
+          const downloads=m.download_urls||[];
+          if(m.body){
+            const row=document.createElement('div');
+            row.className='message-row '+(mine?'mine':'theirs');
+            row.dataset.messageId=m.id;
+            row.innerHTML=(mine?'':avatarMarkup(m))+'<div class="message-bubble '+(mine?'mine':'theirs')+'"><p>'+esc(m.body)+'</p><span class="message-time">'+esc(formatMessageTime(m.time))+'</span></div>';
+            thread.insertBefore(row,typingIndicator);
+          }
+          urls.forEach(function(url,i){
+            const row=document.createElement('div');
+            row.className='message-row '+(mine?'mine':'theirs');
+            row.dataset.messageId=String(m.id)+'-img-'+i;
+            const dl=downloads[i]||url;
+            row.innerHTML=(mine?'':avatarMarkup(m))+'<div class="message-bubble '+(mine?'mine':'theirs')+' photo-only-bubble"><div class="message-image-wrap"><a href="'+esc(url)+'" class="chat-photo-link" data-full-image="'+esc(url)+'"><img class="message-image" src="'+esc(url)+'" alt="Photo sent in chat"></a><a class="message-image-download" href="'+esc(dl)+'" download aria-label="Save photo">Save photo</a></div><span class="message-time">'+esc(formatMessageTime(m.time))+'</span></div>';
+            thread.insertBefore(row,typingIndicator);
+          });
         });
+        bindPhotoLinks();
       }
 
+      const photoLightbox=document.getElementById('chatPhotoLightbox');
+      const photoLightboxImage=document.getElementById('chatPhotoLightboxImage');
+      const photoLightboxClose=document.getElementById('chatPhotoLightboxClose');
+      function closePhotoLightbox(){
+        photoLightbox.hidden=true;
+        photoLightbox.setAttribute('aria-hidden','true');
+        photoLightboxImage.removeAttribute('src');
+        document.body.classList.remove('chat-photo-open');
+      }
+      function openPhotoLightbox(url){
+        photoLightboxImage.src=url;
+        photoLightbox.hidden=false;
+        photoLightbox.setAttribute('aria-hidden','false');
+        document.body.classList.add('chat-photo-open');
+      }
+      function bindPhotoLinks(){
+        thread.querySelectorAll('.chat-photo-link').forEach(function(link){
+          if(link.dataset.bound==='1')return;
+          link.dataset.bound='1';
+          link.addEventListener('click',function(e){
+            e.preventDefault();
+            openPhotoLightbox(link.dataset.fullImage||link.href);
+          });
+        });
+      }
+      photoLightboxClose.addEventListener('click',closePhotoLightbox);
+      photoLightbox.addEventListener('click',function(e){if(e.target===photoLightbox)closePhotoLightbox();});
+      document.addEventListener('keydown',function(e){if(e.key==='Escape')closePhotoLightbox();});
       function setTypingVisible(show){
         typingIndicator.classList.toggle('show',!!show);
         typingIndicator.setAttribute('aria-hidden',show?'false':'true');
@@ -444,6 +527,7 @@
       installBackGuard();
       syncKeyboard();
       syncComposer();
+      bindPhotoLinks();
       focusInitial();
       poll();
       setInterval(poll,800);

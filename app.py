@@ -1275,12 +1275,30 @@ def conversation_view(conversation_id):
                 except Exception: pass
             flash(str(exc), 'danger')
             return redirect(url_for('conversation_view', conversation_id=conversation.id))
-        image_name='|'.join(image_names)
-        if not body and not image_name:
+        if not body and not image_names:
             return redirect(url_for('conversation_view', conversation_id=conversation.id))
-        msg=Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body,image_name=image_name)
-        db.session.add(msg); db.session.flush(); conversation.updated_at=datetime.utcnow()
-        db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
+
+        # Each photo is its own chat message so photos are never stacked into
+        # one message bubble. Text is also kept as its own message when both
+        # text and photos are sent together.
+        if body:
+            db.session.add(Message(
+                conversation_id=conversation.id,
+                sender_id=session['student_id'],
+                body=body,
+                image_name=None
+            ))
+        for filename in image_names:
+            db.session.add(Message(
+                conversation_id=conversation.id,
+                sender_id=session['student_id'],
+                body='',
+                image_name=filename
+            ))
+        db.session.flush()
+        conversation.updated_at=datetime.utcnow()
+        db.session.commit()
+        return redirect(url_for('conversation_view', conversation_id=conversation.id))
     # Mark this conversation read for this student only. Other unopened conversations retain their own counts.
     visible_messages = visible_messages_for(conversation, session['student_id'])
     latest_message = visible_messages[-1] if visible_messages else None
