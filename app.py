@@ -1379,66 +1379,18 @@ def inbox_clear_unread():
 @app.route('/api/inbox-state')
 @student_required
 def inbox_state():
-    sid = session['student_id']
-    q = request.args.get('q', '').strip().lower()
-    conversations = Conversation.query.filter(
-        (Conversation.buyer_id == sid) | (Conversation.seller_id == sid)
-    ).order_by(Conversation.updated_at.desc()).all()
-    state = {}
-    changed = False
-
+    sid=session['student_id']
+    conversations = Conversation.query.filter((Conversation.buyer_id == sid) | (Conversation.seller_id == sid)).all()
+    state={}
     for c in conversations:
-        other = c.seller if c.buyer_id == sid else c.buyer
-        user_state = conversation_user_state(c.id, sid)
-        latest = Message.query.filter_by(conversation_id=c.id).order_by(Message.id.desc()).first()
-
-        # A conversation deleted from this user's Inbox should automatically return
-        # when the other student sends a genuinely new message.
-        if user_state and user_state.hidden and latest and latest.sender_id != sid and latest.id > (user_state.cleared_through_message_id or 0):
-            user_state.hidden = False
-            changed = True
-
-        if user_state and user_state.hidden:
-            continue
-
-        read_state = ConversationRead.query.filter_by(
-            conversation_id=c.id, student_id=sid
-        ).first()
+        read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
         last_read_id = read_state.last_read_message_id if read_state else 0
-        cleared_through = user_state.cleared_through_message_id if user_state else 0
-        visible_messages = [m for m in c.messages if m.id > (cleared_through or 0)]
-        last_message = visible_messages[-1] if visible_messages else None
-        unread = sum(1 for m in visible_messages if m.sender_id != sid and m.id > last_read_id)
-        blocked_by_me = bool(StudentBlock.query.filter_by(blocker_id=sid, blocked_id=other.id).first())
-        blocked_by_other = bool(StudentBlock.query.filter_by(blocker_id=other.id, blocked_id=sid).first())
-
-        if q:
-            last_text = (last_message.body or '').lower() if last_message else ''
-            if q not in c.listing.title.lower() and q not in other.username.lower() and q not in last_text:
-                continue
-
         state[str(c.id)] = {
-            'unread': unread,
-            'total': len(visible_messages),
-            'listing_title': c.listing.title,
-            'other_username': other.username,
-            'other_full_name': other.full_name,
-            'profile_image_url': (url_for('profile_image', filename=other.profile_picture) if other.profile_picture else None),
-            'other_initial': (other.full_name[:1].upper() if other.full_name else other.username[:1].upper()),
-            'last_body': (last_message.body[:100] if last_message and last_message.body else ('📷 Photo' if last_message and last_message.image_name else 'Start the conversation about this listing.')),
-            'last_message_id': (last_message.id if last_message else 0),
-            'blocked_by_me': blocked_by_me,
-            'blocked_by_other': blocked_by_other,
-            'conversation_url': url_for('conversation_view', conversation_id=c.id),
-            'action_url': url_for('conversation_action', conversation_id=c.id),
-            'updated_at': (c.updated_at.timestamp() if c.updated_at else 0),
+            'unread': sum(1 for m in c.messages if m.sender_id != sid and m.id > last_read_id),
+            'total': len(c.messages),
         }
-
-    if changed:
-        db.session.commit()
-
     # Global badge counts only messages received SINCE the last time Inbox was visited.
-    # Conversation-specific unread counts remain independent.
+    # Conversation-specific unread counts remain independent and are returned above.
     return {'message_count': global_inbox_new_count(sid), 'conversations': state}
 
 @app.route('/api/conversation/<int:conversation_id>/state')

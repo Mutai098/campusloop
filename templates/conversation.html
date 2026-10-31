@@ -7,17 +7,15 @@
       <button type="button" class="conversation-back-button" id="conversationBackButton" aria-label="Back to inbox" title="Back to inbox">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"></path><path d="m11 18-6-6 6-6"></path></svg>
       </button>
-      <div class="conversation-person">
-        {% if other.profile_picture %}
-          <img class="conversation-avatar-large" src="{{ url_for('profile_image', filename=other.profile_picture) }}" alt="{{ other.full_name }}">
-        {% else %}
-          <div class="conversation-avatar-large">{{ other.full_name[:1]|upper }}</div>
-        {% endif %}
-        <div class="conversation-person-details">
-          <h1>{{ conversation.listing.title }}</h1>
-          <p class="conversation-username">{{ other.username }}</p>
-          <p class="muted">{{ conversation.listing.category }} · KSh {{ '%.2f'|format(conversation.listing.price) }}</p>
-        </div>
+      {% if other.profile_picture %}
+        <img class="conversation-avatar-large" src="{{ url_for('profile_image', filename=other.profile_picture) }}" alt="{{ other.full_name }}">
+      {% else %}
+        <div class="conversation-avatar-large">{{ other.full_name[:1]|upper }}</div>
+      {% endif %}
+      <div class="conversation-person-details">
+        <h1>{{ conversation.listing.title }}</h1>
+        <p class="conversation-username">{{ other.username }}</p>
+        <p class="muted">{{ conversation.listing.category }} · KSh {{ '%.2f'|format(conversation.listing.price) }}</p>
       </div>
       {% if blocked %}<span class="button light disabled-call-button" aria-disabled="true">☎ Call disabled</span>{% elif other.phone %}<a class="button light" href="tel:{{ other.phone }}">☎ Call</a>{% endif %}
     </div>
