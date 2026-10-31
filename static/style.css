@@ -526,3 +526,26 @@
 }
 
 .unblock-compose{display:flex;justify-content:center;align-items:center;padding:12px 0 0}.unblock-button{width:100%;max-width:360px;text-align:center}.blocked-by-me,.blocked-by-other{margin-bottom:10px}
+
+/* Final chat header + message-start polish */
+.conversation-header{display:flex;align-items:flex-start!important;gap:8px!important}
+.conversation-person{display:flex;align-items:flex-start!important;gap:12px!important;min-width:0}
+.conversation-person-details{min-width:0;padding-top:2px}
+.conversation-person-details h1{margin:0!important;font-size:1.18rem!important;line-height:1.15!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conversation-username{margin:5px 0 2px!important;font-weight:800;color:var(--ink);font-size:.9rem}
+.conversation-person-details .muted{margin:0!important;font-size:.8rem}
+.conversation-header .conversation-back-button{margin-top:1px}
+.conversation-header .conversation-person{flex:1}
+.conversation-header>.button,.conversation-header>.disabled-call-button{flex:0 0 auto;margin-top:7px}
+.message-thread{align-content:start!important}
+@media(max-width:700px){
+  .conversation-page .conversation-header{padding:10px 10px!important;gap:6px!important;align-items:flex-start!important}
+  .conversation-page .conversation-back-button{width:40px!important;height:40px!important;flex-basis:40px!important;margin-top:0!important}
+  .conversation-page .conversation-person{gap:10px!important}
+  .conversation-page .conversation-header .conversation-avatar-large{width:48px!important;height:48px!important;flex:0 0 48px!important}
+  .conversation-page .conversation-person-details h1{font-size:1rem!important;line-height:1.15!important}
+  .conversation-page .conversation-username{font-size:.82rem!important;margin:4px 0 2px!important}
+  .conversation-page .conversation-person-details .muted{font-size:.72rem!important}
+  .conversation-page .conversation-header>.button,.conversation-page .conversation-header>.disabled-call-button{margin-top:7px!important;padding:9px 11px!important;font-size:.78rem!important;white-space:nowrap}
+  .conversation-page .message-thread{align-content:start!important;justify-content:start!important}
+}

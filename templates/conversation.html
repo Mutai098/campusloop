@@ -13,9 +13,9 @@
         {% else %}
           <div class="conversation-avatar-large">{{ other.full_name[:1]|upper }}</div>
         {% endif %}
-        <div>
-          <p class="eyebrow">ABOUT {{ conversation.listing.title|upper }}</p>
-          <h1>Chat with @{{ other.username }}</h1>
+        <div class="conversation-person-details">
+          <h1>{{ conversation.listing.title }}</h1>
+          <p class="conversation-username">{{ other.username }}</p>
           <p class="muted">{{ conversation.listing.category }} · KSh {{ '%.2f'|format(conversation.listing.price) }}</p>
         </div>
       </div>
