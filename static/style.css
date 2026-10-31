@@ -483,3 +483,30 @@
   .conversation-context-menu{position:fixed;left:18px;right:18px;top:auto;bottom:calc(var(--chat-keyboard-offset,0px) + 18px);min-width:0}
 }
 .blocked-compose{display:none!important}
+
+/* Final profile-picture containment: all conversation avatars stay circular and fully inside their frame. */
+.conversation-avatar,
+.conversation-avatar-large{
+  overflow:hidden!important;
+  border-radius:50%!important;
+  flex:0 0 auto;
+  aspect-ratio:1/1;
+  clip-path:circle(50% at 50% 50%);
+}
+.conversation-avatar img,
+.conversation-avatar-large img{
+  display:block!important;
+  width:100%!important;
+  height:100%!important;
+  max-width:none!important;
+  max-height:none!important;
+  object-fit:cover!important;
+  border-radius:50%!important;
+}
+@media(max-width:800px){
+  .conversation-avatar{
+    width:42px!important;
+    height:42px!important;
+    border-radius:50%!important;
+  }
+}
