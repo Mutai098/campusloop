@@ -463,3 +463,23 @@
     z-index:1250!important;
   }
 }
+
+/* Inbox long-press actions and blocked-contact state */
+.conversation-card-shell{position:relative}
+.conversation-card-shell .conversation-card{position:relative;z-index:1;user-select:none;-webkit-user-select:none;touch-action:pan-y}
+.conversation-context-menu{position:absolute;right:10px;top:calc(100% - 4px);z-index:1400;min-width:210px;padding:7px;background:#fff;border:1px solid #dce7e1;border-radius:14px;box-shadow:0 16px 36px rgba(18,61,49,.16)}
+.conversation-context-menu[hidden]{display:none!important}
+.conversation-context-menu form{margin:0}
+.conversation-context-menu button{width:100%;border:0;background:transparent;text-align:left;padding:11px 12px;border-radius:9px;font:inherit;font-weight:800;color:var(--ink);cursor:pointer}
+.conversation-context-menu button:hover{background:#f0f5f2}
+.conversation-context-menu .context-danger{color:#a83232}
+.blocked-conversation{opacity:.72}
+.blocked-contact-notice,.blocked-chat-banner{padding:12px 14px;border:1px solid #e4c8c8;border-radius:12px;background:#fff7f7;color:#9a3434;font-weight:800;font-size:.88rem}
+.blocked-chat-banner{margin:10px 0;color:#7c3838}
+.blocked-profile-card{background:#f7f8f7!important;color:#69746f}
+.blocked-profile-card small{display:block;margin-top:3px;color:#7d8782}
+.disabled-call-button{opacity:.55;pointer-events:none;cursor:not-allowed}
+@media(max-width:700px){
+  .conversation-context-menu{position:fixed;left:18px;right:18px;top:auto;bottom:calc(var(--chat-keyboard-offset,0px) + 18px);min-width:0}
+}
+.blocked-compose{display:none!important}

@@ -19,7 +19,7 @@
           <p class="muted">{{ conversation.listing.category }} · KSh {{ '%.2f'|format(conversation.listing.price) }}</p>
         </div>
       </div>
-      {% if other.phone %}<a class="button light" href="tel:{{ other.phone }}">☎ Call</a>{% endif %}
+      {% if blocked %}<span class="button light disabled-call-button" aria-disabled="true">☎ Call disabled</span>{% elif other.phone %}<a class="button light" href="tel:{{ other.phone }}">☎ Call</a>{% endif %}
     </div>
 
     <div class="message-thread" id="messageThread" aria-live="polite">
@@ -46,7 +46,8 @@
       <span class="chat-new-arrow" aria-hidden="true">↓</span>
     </button>
 
-    <form method="post" enctype="multipart/form-data" class="message-compose no-page-loader" id="messageCompose">
+    {% if blocked %}<div class="blocked-chat-banner">This student is blocked. Replies and calls are disabled.</div>{% endif %}
+    <form method="post" enctype="multipart/form-data" class="message-compose no-page-loader{% if blocked %} blocked-compose{% endif %}" id="messageCompose">
       <input type="file" id="cameraInput" name="camera_image" accept="image/*" capture="environment" hidden>
       <input type="file" id="imageInput" name="image" accept="image/*" hidden>
       <div class="message-compose-box">
@@ -72,6 +73,7 @@
       const thread=document.getElementById('messageThread');
       const box=document.getElementById('messageBox');
       const form=document.getElementById('messageCompose');
+      const chatBlocked={{ 'true' if blocked else 'false' }};
       const sendButton=form.querySelector('.message-send-button');
       const typingIndicator=document.getElementById('typingIndicator');
       const cameraInput=document.getElementById('cameraInput');
@@ -276,6 +278,7 @@
 
       form.addEventListener('submit',async function(event){
         event.preventDefault();
+        if(chatBlocked)return;
         if(sending)return;
         const body=box.value.trim();
         const file=cameraInput.files[0]||imageInput.files[0];

@@ -14,7 +14,7 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from markupsafe import escape
 import re
 from datetime import datetime, timedelta
-from sqlalchemy import inspect, UniqueConstraint
+from sqlalchemy import inspect, UniqueConstraint, or_
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / '.env')
@@ -270,6 +270,14 @@ class Conversation(db.Model):
     messages = db.relationship('Message', backref='conversation', cascade='all, delete-orphan', order_by='Message.created_at')
     __table_args__ = (db.UniqueConstraint('listing_id', 'buyer_id', name='uq_conversation_listing_buyer'),)
 
+class StudentBlock(db.Model):
+    __tablename__ = 'student_block'
+    id = db.Column(db.Integer, primary_key=True)
+    blocker_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    blocked_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+    __table_args__ = (db.UniqueConstraint('blocker_id', 'blocked_id', name='uq_student_block_pair'),)
+
 class ConversationRead(db.Model):
     __tablename__ = 'conversation_read'
     id = db.Column(db.Integer, primary_key=True)
@@ -304,6 +312,26 @@ class Notification(db.Model):
     is_read = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
     student = db.relationship('Student', backref='notifications')
+
+@app.template_global()
+def is_blocked_between(student_a_id, student_b_id):
+    if not student_a_id or not student_b_id or student_a_id == student_b_id:
+        return False
+    return db.session.query(StudentBlock.id).filter(
+        or_(
+            (StudentBlock.blocker_id == student_a_id) & (StudentBlock.blocked_id == student_b_id),
+            (StudentBlock.blocker_id == student_b_id) & (StudentBlock.blocked_id == student_a_id),
+        )
+    ).first() is not None
+
+def conversations_are_blocked(conversation):
+    return is_blocked_between(conversation.buyer_id, conversation.seller_id)
+
+def remove_message_files(messages):
+    for message in messages:
+        if message.image_name:
+            try: (MESSAGE_UPLOADS / message.image_name).unlink(missing_ok=True)
+            except Exception: pass
 
 typing_state = {}
 
@@ -990,6 +1018,7 @@ def listing_detail(listing_id):
             db.session.add(ListingView(listing_id=listing.id, student_id=student_id))
             listing.views = (listing.views or 0) + 1
             db.session.commit()
+    blocked = bool(student_id and listing.seller_id != student_id and is_blocked_between(student_id, listing.seller_id))
     favorite = bool(student_id and listing.status == 'approved' and Bookmark.query.filter_by(student_id=student_id, listing_id=listing.id).first())
     category = Category.query.filter_by(name=listing.category).first()
     specs = {}
@@ -999,7 +1028,7 @@ def listing_detail(listing_id):
     except Exception:
         specs = {}
     tips = category_tips(category) if category else DEFAULT_BUYING_TIPS['Other']
-    return render_template('listing_detail.html', listing=listing, favorite=favorite, specs=specs, buying_tips=tips)
+    return render_template('listing_detail.html', listing=listing, favorite=favorite, specs=specs, buying_tips=tips, blocked=blocked)
 
 @app.route('/favorites')
 @student_required
@@ -1140,7 +1169,11 @@ def inbox():
 def conversation_view(conversation_id):
     conversation=db.session.get(Conversation, conversation_id) or abort(404)
     if session['student_id'] not in {conversation.buyer_id, conversation.seller_id}: abort(404)
+    blocked = conversations_are_blocked(conversation)
     if request.method=='POST':
+        if blocked:
+            flash('This conversation is blocked. You cannot send messages.', 'warning')
+            return redirect(url_for('conversation_view', conversation_id=conversation.id))
         body=request.form.get('body','').strip()
         image_file=request.files.get('image') or request.files.get('camera_image')
         image_name=None
@@ -1170,7 +1203,7 @@ def conversation_view(conversation_id):
         read_state.last_read_message_id = latest_message.id if latest_message else read_state.last_read_message_id
     db.session.commit()
     other=conversation.seller if session['student_id']==conversation.buyer_id else conversation.buyer
-    return render_template('conversation.html', conversation=conversation, other=other, current_id=session['student_id'], focus_message_id=(focus_message.id if focus_message else None))
+    return render_template('conversation.html', conversation=conversation, other=other, current_id=session['student_id'], focus_message_id=(focus_message.id if focus_message else None), blocked=blocked)
 
 @app.route('/message/<int:listing_id>', methods=['POST'])
 @student_required
@@ -1179,6 +1212,9 @@ def start_message(listing_id):
     if listing.status != 'approved': abort(404)
     if listing.seller_id == session['student_id']:
         flash('This is your own listing.','warning'); return redirect(url_for('listing_detail', listing_id=listing.id))
+    if is_blocked_between(session['student_id'], listing.seller_id):
+        flash('You cannot message this student because the conversation is blocked.', 'warning')
+        return redirect(url_for('listing_detail', listing_id=listing.id))
     conversation=Conversation.query.filter_by(listing_id=listing.id, buyer_id=session['student_id']).first()
     if not conversation:
         conversation=Conversation(listing_id=listing.id,buyer_id=session['student_id'],seller_id=listing.seller_id); db.session.add(conversation); db.session.flush()
@@ -1186,6 +1222,38 @@ def start_message(listing_id):
     if body:
         db.session.add(Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body)); conversation.updated_at=datetime.utcnow()
     db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
+
+@app.route('/conversation/<int:conversation_id>/action', methods=['POST'])
+@student_required
+def conversation_action(conversation_id):
+    conversation=db.session.get(Conversation,conversation_id) or abort(404)
+    sid=session['student_id']
+    if sid not in {conversation.buyer_id,conversation.seller_id}: abort(404)
+    other_id=conversation.seller_id if conversation.buyer_id==sid else conversation.buyer_id
+    action=request.form.get('action','').strip().lower()
+    if action=='clear':
+        messages=Message.query.filter_by(conversation_id=conversation.id).all()
+        remove_message_files(messages)
+        Message.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
+        ConversationRead.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
+        conversation.updated_at=datetime.utcnow()
+        db.session.commit()
+        flash('Chat cleared. The student remains in your Inbox.', 'success')
+    elif action=='delete':
+        messages=Message.query.filter_by(conversation_id=conversation.id).all()
+        remove_message_files(messages)
+        ConversationRead.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
+        db.session.delete(conversation)
+        db.session.commit()
+        flash('Conversation deleted.', 'success')
+    elif action=='block':
+        if not StudentBlock.query.filter_by(blocker_id=sid,blocked_id=other_id).first():
+            db.session.add(StudentBlock(blocker_id=sid,blocked_id=other_id))
+            db.session.commit()
+        flash('Student blocked. Chat and calls are now disabled.', 'success')
+    else:
+        abort(400)
+    return redirect(url_for('inbox'))
 
 @app.route('/api/inbox-clear-unread', methods=['POST'])
 @student_required
@@ -1236,17 +1304,19 @@ def inbox_state():
 def conversation_state(conversation_id):
     c=db.session.get(Conversation,conversation_id) or abort(404)
     if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
+    blocked=conversations_are_blocked(c)
     messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in c.messages]
     other_id=c.seller_id if session['student_id']==c.buyer_id else c.buyer_id
     state=typing_state.get(conversation_id)
-    typing=bool(state and state[0]!=session['student_id'] and (datetime.utcnow()-state[1]).total_seconds()<4)
-    return {'messages':messages,'typing':typing}
+    typing=bool(not blocked and state and state[0]!=session['student_id'] and (datetime.utcnow()-state[1]).total_seconds()<4)
+    return {'messages':messages,'typing':typing,'blocked':blocked}
 
 @app.route('/api/conversation/<int:conversation_id>/typing', methods=['POST'])
 @student_required
 def conversation_typing(conversation_id):
     c=db.session.get(Conversation,conversation_id) or abort(404)
     if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
+    if conversations_are_blocked(c): return {'ok':False,'blocked':True}
     payload=request.get_json(silent=True) or {}
     if payload.get('typing', True):
         typing_state[conversation_id]=(session['student_id'],datetime.utcnow())

@@ -13,16 +13,24 @@
     <div class="detail-location">⌖ {{ listing.location.name if listing.location else 'Location not set' }}</div>
     <div id="contact" class="detail-contact-actions">
       {% if listing.status == 'approved' and session.get('student_id') and listing.seller_id != session.get('student_id') %}
-        <form method="post" action="{{ url_for('start_message', listing_id=listing.id) }}"><input type="hidden" name="body" value="Hi, is this item still available?"><button class="contact-button outline" type="submit">▰ Chat</button></form>
-        {% if listing.seller and listing.seller.phone %}<a class="contact-button primary-contact" href="tel:{{ listing.seller.phone }}">☎ Call</a>{% endif %}
+        {% if blocked %}
+          <div class="blocked-contact-notice">This seller is blocked. Chat and calls are unavailable.</div>
+        {% else %}
+          <form method="post" action="{{ url_for('start_message', listing_id=listing.id) }}"><input type="hidden" name="body" value="Hi, is this item still available?"><button class="contact-button outline" type="submit">▰ Chat</button></form>
+          {% if listing.seller and listing.seller.phone %}<a class="contact-button primary-contact" href="tel:{{ listing.seller.phone }}">☎ Call</a>{% endif %}
+        {% endif %}
       {% elif session.get('student_id') == listing.seller_id %}<a class="button light" href="{{ url_for('my_listings') }}">Manage my listing</a>
       {% elif listing.status == 'approved' %}<a class="button primary" href="{{ url_for('login') }}">Sign in to contact seller</a>{% endif %}
     </div>
     <div class="detail-stats"><span>◉ {{ listing.views or 0 }} Views</span><span>▣ {{ listing.created_at.strftime('%B %d, %Y') if listing.created_at else '' }}</span></div>
+    {% if not blocked %}
     <div class="seller-profile-card">
       <span class="seller-avatar seller-avatar-large">{% if listing.seller and listing.seller.profile_picture %}<img src="{{ url_for('profile_image', filename=listing.seller.profile_picture) }}" alt="">{% elif listing.seller and listing.seller.full_name %}{{ listing.seller.full_name[:1]|upper }}{% else %}?{% endif %}</span>
       <div><b>{{ listing.seller.full_name if listing.seller and listing.seller.full_name else 'CampusLoop seller' }}</b>{% if listing.seller and listing.seller.username %}<small>@{{ listing.seller.username }}</small>{% endif %}</div>
     </div>
+    {% else %}
+    <div class="seller-profile-card blocked-profile-card"><div><b>Seller profile hidden</b><small>Contact is unavailable because this seller is blocked.</small></div></div>
+    {% endif %}
     <h3>Features &amp; details</h3>
     <div class="spec-grid"><div><small>Condition</small><b>{{ listing.condition or 'Not specified' }}</b></div>{% for key,value in specs.items() %}<div><small>{{ key }}</small><b>{{ value }}</b></div>{% endfor %}</div>
     <div class="detail-description"><h3>Description</h3><p>{{ listing.description or 'No description provided.' }}</p></div>
