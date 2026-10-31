@@ -70,6 +70,14 @@ app.config['MPESA_TIMEOUT'] = int(os.getenv('MPESA_TIMEOUT', '30'))
 # Keep false for real/sandbox STK testing and production.
 app.config['MPESA_BYPASS_STK'] = os.getenv('MPESA_BYPASS_STK', 'false').lower() == 'true'
 
+@app.route('/manifest.webmanifest')
+def pwa_manifest():
+    return send_from_directory(BASE_DIR / 'static', 'manifest.json', mimetype='application/manifest+json')
+
+@app.route('/service-worker.js')
+def pwa_service_worker():
+    return send_from_directory(BASE_DIR / 'static', 'sw.js', mimetype='application/javascript')
+
 db = SQLAlchemy(app)
 ALLOWED = {'jpg', 'jpeg', 'png', 'webp'}
 
