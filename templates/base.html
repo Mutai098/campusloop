@@ -173,9 +173,10 @@ document.querySelectorAll('.alert').forEach(function(alert){window.setTimeout(fu
 (function(){
   const badges=document.querySelectorAll('[data-inbox-unread]');
   if(!badges.length) return;
+  const inboxBadgeStateUrl='{{ url_for('inbox_state') }}{% if request.endpoint == 'inbox' %}?inbox=1{% endif %}';
   async function refreshInboxBadge(){
     try{
-      const r=await fetch('{{ url_for('inbox_state') }}',{cache:'no-store'});
+      const r=await fetch(inboxBadgeStateUrl,{cache:'no-store'});
       if(!r.ok) return;
       const d=await r.json();
       const count=Number(d.message_count||0);

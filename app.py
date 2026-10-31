@@ -1380,18 +1380,51 @@ def inbox_clear_unread():
 @student_required
 def inbox_state():
     sid=session['student_id']
-    conversations = Conversation.query.filter((Conversation.buyer_id == sid) | (Conversation.seller_id == sid)).all()
+    on_inbox = request.args.get('inbox') == '1'
+    conversations = Conversation.query.filter((Conversation.buyer_id == sid) | (Conversation.seller_id == sid)).order_by(Conversation.updated_at.desc()).all()
     state={}
     for c in conversations:
+        user_state = conversation_user_state(c.id, sid)
+        if user_state and user_state.hidden:
+            latest_any = Message.query.filter_by(conversation_id=c.id).order_by(Message.id.desc()).first()
+            if not latest_any or latest_any.sender_id == sid or latest_any.id <= (user_state.cleared_through_message_id or 0):
+                continue
         read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
         last_read_id = read_state.last_read_message_id if read_state else 0
+        cleared_through = user_state.cleared_through_message_id if user_state else 0
+        visible = Message.query.filter(
+            Message.conversation_id == c.id,
+            Message.id > (cleared_through or 0)
+        ).order_by(Message.id.asc()).all()
+        latest = visible[-1] if visible else None
+        other_id = c.seller_id if c.buyer_id == sid else c.buyer_id
+        other = db.session.get(Student, other_id)
+        body = (latest.body or '').strip() if latest else ''
+        preview = body if body else ('📷 Photo' if latest and latest.image_name else 'Start the conversation about this listing.')
+        if len(preview) > 64:
+            preview = preview[:61].rstrip() + '…'
         state[str(c.id)] = {
-            'unread': sum(1 for m in c.messages if m.sender_id != sid and m.id > last_read_id),
-            'total': len(c.messages),
+            'unread': sum(1 for m in visible if m.sender_id != sid and m.id > last_read_id),
+            'total': len(visible),
+            'latest_id': latest.id if latest else 0,
+            'preview': preview,
+            'listing_title': c.listing.title,
+            'username': other.username if other else '',
+            'full_name': other.full_name if other else '',
+            'profile_picture': other.profile_picture if other else None,
+            'profile_image_url': (url_for('profile_image', filename=other.profile_picture) if other and other.profile_picture else None),
+            'blocked_by_me': bool(StudentBlock.query.filter_by(blocker_id=sid, blocked_id=other_id).first()),
+            'blocked_by_other': bool(StudentBlock.query.filter_by(blocker_id=other_id, blocked_id=sid).first()),
         }
-    # Global badge counts only messages received SINCE the last time Inbox was visited.
-    # Conversation-specific unread counts remain independent and are returned above.
-    return {'message_count': global_inbox_new_count(sid), 'conversations': state}
+    # While the Inbox page is open, newly arriving messages are considered seen
+    # for the GLOBAL badge. Conversation-specific unread counts remain unchanged
+    # until that conversation is actually opened.
+    if on_inbox:
+        mark_global_inbox_seen(sid)
+        message_count = 0
+    else:
+        message_count = global_inbox_new_count(sid)
+    return {'message_count': message_count, 'conversations': state}
 
 @app.route('/api/conversation/<int:conversation_id>/state')
 @student_required
