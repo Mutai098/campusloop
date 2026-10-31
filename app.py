@@ -1153,10 +1153,7 @@ def conversation_view(conversation_id):
             return redirect(url_for('conversation_view', conversation_id=conversation.id))
         msg=Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body,image_name=image_name)
         db.session.add(msg); db.session.flush(); conversation.updated_at=datetime.utcnow()
-        db.session.commit()
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept',''):
-            return {'ok': True, 'message_id': msg.id}, 200
-        return redirect(url_for('conversation_view', conversation_id=conversation.id))
+        db.session.commit(); return redirect(url_for('conversation_view', conversation_id=conversation.id))
     # Mark this conversation read for this student only. Other unopened conversations retain their own counts.
     latest_message = Message.query.filter_by(conversation_id=conversation.id).order_by(Message.id.desc()).first()
     read_state = ConversationRead.query.filter_by(conversation_id=conversation.id, student_id=session['student_id']).first()
@@ -1227,17 +1224,9 @@ def inbox_state():
     for c in conversations:
         read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=sid).first()
         last_read_id = read_state.last_read_message_id if read_state else 0
-        other = c.seller if c.buyer_id == sid else c.buyer
-        last_message = c.messages[-1] if c.messages else None
         state[str(c.id)] = {
             'unread': sum(1 for m in c.messages if m.sender_id != sid and m.id > last_read_id),
             'total': len(c.messages),
-            'title': c.listing.title,
-            'username': other.username,
-            'full_name': other.full_name,
-            'profile_image_url': (url_for('profile_image', filename=other.profile_picture) if other.profile_picture else None),
-            'last_body': (last_message.body[:100] if last_message and last_message.body else ('📷 Photo' if last_message and last_message.image_name else 'Start the conversation about this listing.')),
-            'updated_at': (c.updated_at.isoformat() if c.updated_at else ''),
         }
     unread = sum(item['unread'] for item in state.values())
     return {'message_count': unread, 'conversations': state}
@@ -1248,16 +1237,7 @@ def conversation_state(conversation_id):
     c=db.session.get(Conversation,conversation_id) or abort(404)
     if session['student_id'] not in {c.buyer_id,c.seller_id}: abort(404)
     messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in c.messages]
-    # Messages visible in the open conversation are considered read immediately.
-    latest_message = Message.query.filter_by(conversation_id=c.id).order_by(Message.id.desc()).first()
-    if latest_message:
-        read_state = ConversationRead.query.filter_by(conversation_id=c.id, student_id=session['student_id']).first()
-        if not read_state:
-            read_state = ConversationRead(conversation_id=c.id, student_id=session['student_id'], last_read_message_id=latest_message.id)
-            db.session.add(read_state)
-        elif (read_state.last_read_message_id or 0) < latest_message.id:
-            read_state.last_read_message_id = latest_message.id
-        db.session.commit()
+    other_id=c.seller_id if session['student_id']==c.buyer_id else c.buyer_id
     state=typing_state.get(conversation_id)
     typing=bool(state and state[0]!=session['student_id'] and (datetime.utcnow()-state[1]).total_seconds()<4)
     return {'messages':messages,'typing':typing}
