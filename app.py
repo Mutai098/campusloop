@@ -382,9 +382,11 @@ def visible_messages_for(conversation, student_id):
 
 def remove_message_files(messages):
     for message in messages:
-        if message.image_name:
-            try: (MESSAGE_UPLOADS / message.image_name).unlink(missing_ok=True)
-            except Exception: pass
+        for filename in (message.image_name or '').split('|'):
+            filename = filename.strip()
+            if filename:
+                try: (MESSAGE_UPLOADS / filename).unlink(missing_ok=True)
+                except Exception: pass
 
 typing_state = {}
 
@@ -1252,13 +1254,28 @@ def conversation_view(conversation_id):
         user_state = conversation_user_state(conversation.id, session['student_id'], create=True)
         user_state.hidden = False
         body=request.form.get('body','').strip()
-        image_file=request.files.get('image') or request.files.get('camera_image')
-        image_name=None
+        image_files=[f for f in request.files.getlist('images') if f and f.filename]
+        # Backward compatibility for an older single-photo form submission.
+        if not image_files:
+            legacy_file=request.files.get('image') or request.files.get('camera_image')
+            if legacy_file and legacy_file.filename:
+                image_files=[legacy_file]
+        if len(image_files)>5:
+            flash('You can send up to 5 photos at a time.', 'danger')
+            return redirect(url_for('conversation_view', conversation_id=conversation.id))
+        image_names=[]
         try:
-            image_name=save_message_image(image_file) if image_file and image_file.filename else None
+            for image_file in image_files:
+                saved=save_message_image(image_file)
+                if saved:
+                    image_names.append(saved)
         except ValueError as exc:
+            for filename in image_names:
+                try: (MESSAGE_UPLOADS / filename).unlink(missing_ok=True)
+                except Exception: pass
             flash(str(exc), 'danger')
             return redirect(url_for('conversation_view', conversation_id=conversation.id))
+        image_name='|'.join(image_names)
         if not body and not image_name:
             return redirect(url_for('conversation_view', conversation_id=conversation.id))
         msg=Message(conversation_id=conversation.id,sender_id=session['student_id'],body=body,image_name=image_name)
@@ -1440,7 +1457,18 @@ def conversation_state(conversation_id):
     blocked=blocked_by_me or blocked_by_other
     sid=session['student_id']
     visible_messages=visible_messages_for(c, sid)
-    messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''} for m in visible_messages]
+    messages=[{
+    'id':m.id,
+    'body':m.body or '',
+    'image_name':m.image_name or '',
+    'image_urls':[url_for('message_image', filename=fn) for fn in (m.image_name or '').split('|') if fn],
+    'download_urls':[url_for('message_image_download', filename=fn) for fn in (m.image_name or '').split('|') if fn],
+    'sender_id':m.sender_id,
+    'sender':m.sender.username,
+    'profile_picture':m.sender.profile_picture,
+    'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),
+    'time':m.created_at.strftime('%d %b %Y, %H:%M') if m.created_at else ''
+} for m in visible_messages]
     other_id=c.seller_id if sid==c.buyer_id else c.buyer_id
 
     # While the student is actively inside this conversation, every incoming
@@ -1518,6 +1546,11 @@ def profile_image(filename): return send_from_directory(PROFILE_UPLOADS, filenam
 @app.route('/uploads/messages/<path:filename>')
 @student_required
 def message_image(filename): return send_from_directory(MESSAGE_UPLOADS, filename)
+
+@app.route('/downloads/messages/<path:filename>')
+@student_required
+def message_image_download(filename):
+    return send_from_directory(MESSAGE_UPLOADS, filename, as_attachment=True, download_name=Path(filename).name)
 
 @app.route('/contact-us')
 @student_required

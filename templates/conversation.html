@@ -29,7 +29,12 @@
             </div>
           {% endif %}
           <div class="message-bubble {{ 'mine' if m.sender_id == current_id else 'theirs' }}">
-            {% if m.image_name %}<img class="message-image" src="{{ url_for('message_image', filename=m.image_name) }}" alt="Photo sent in chat">{% endif %}
+            {% for image_name in (m.image_name or '').split('|') if image_name %}
+              <div class="message-image-wrap">
+                <img class="message-image" src="{{ url_for('message_image', filename=image_name) }}" alt="Photo sent in chat">
+                <a class="message-image-download" href="{{ url_for('message_image_download', filename=image_name) }}" download aria-label="Save photo">Save photo</a>
+              </div>
+            {% endfor %}
             {% if m.body %}<p>{{ m.body }}</p>{% endif %}
           </div>
         </div>
@@ -55,7 +60,7 @@
     {% endif %}
     <form method="post" enctype="multipart/form-data" class="message-compose no-page-loader{% if blocked %} blocked-compose{% endif %}"{% if blocked %} hidden{% endif %} id="messageCompose">
       <input type="file" id="cameraInput" name="camera_image" accept="image/*" capture="environment" hidden>
-      <input type="file" id="imageInput" name="image" accept="image/*" hidden>
+      <input type="file" id="imageInput" name="images" accept="image/*" multiple hidden>
       <div class="message-compose-box">
         <button class="compose-icon camera-button" type="button" id="cameraButton" aria-label="Take a photo" title="Take a photo">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h3l1.5-2h7l1.5 2h3v11H4z"></path><circle cx="12" cy="13" r="3.2"></circle></svg>
@@ -65,7 +70,6 @@
           <button class="compose-icon image-button" type="button" id="imageButton" aria-label="Choose a photo" title="Choose a photo">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"></rect><circle cx="8.5" cy="9" r="1.5"></circle><path d="m5.5 17 4.2-4.2 3.2 3 2.2-2.2 3.4 3.4"></path></svg>
           </button>
-          <button class="compose-icon extra-button" type="button" aria-label="More chat options" title="More options"><span>+</span></button>
           <button class="message-send-button" type="submit" aria-label="Send message" title="Send message">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.2 21 3l-5.7 18-4.1-7.1z"></path><path d="m3 11.2 8.2 2.7"></path></svg>
           </button>
@@ -155,7 +159,14 @@
       });
 
       function esc(v){const d=document.createElement('div');d.textContent=v||'';return d.innerHTML;}
-      function imageMarkup(m){return m.image_url ? '<img class="message-image" src="'+esc(m.image_url)+'" alt="Photo sent in chat">' : ''}
+      function imageMarkup(m){
+        const urls=m.image_urls||((m.image_url)?[m.image_url]:[]);
+        const downloads=m.download_urls||[];
+        return urls.map(function(url,i){
+          const dl=downloads[i]||url;
+          return '<div class="message-image-wrap"><img class="message-image" src="'+esc(url)+'" alt="Photo sent in chat"><a class="message-image-download" href="'+esc(dl)+'" download aria-label="Save photo">Save photo</a></div>';
+        }).join('');
+      }
       function avatarMarkup(m){return '<div class="message-avatar">'+(m.profile_image_url?'<img src="'+esc(m.profile_image_url)+'" alt="">':esc((m.sender||'?').slice(0,1).toUpperCase()))+'</div>';}
 
       function scrollLatest(force){
@@ -219,23 +230,68 @@
         tellTyping(true);
         typingTimer=setTimeout(function(){tellTyping(false);},1200);
       }
+      let selectedFiles=[];
+
+      function syncSelectedFiles(){
+        try{
+          const dt=new DataTransfer();
+          selectedFiles.slice(0,5).forEach(function(file){dt.items.add(file);});
+          imageInput.files=dt.files;
+        }catch(e){}
+      }
+
       function syncComposer(){
         const hasText=!!box.value.trim();
-        const hasImage=!!cameraInput.files.length || !!imageInput.files.length;
+        const hasImage=selectedFiles.length>0;
         form.classList.toggle('has-text',hasText||hasImage);
       }
-      function showPreview(file){
-        if(!file){preview.hidden=true;preview.innerHTML='';syncComposer();return;}
-        const url=URL.createObjectURL(file);
+
+      function showPreview(){
+        if(!selectedFiles.length){
+          preview.hidden=true;
+          preview.innerHTML='';
+          syncComposer();
+          return;
+        }
         preview.hidden=false;
-        preview.innerHTML='<div class="chat-preview-card"><img src="'+url+'" alt="Selected photo"><button type="button" class="chat-preview-remove" aria-label="Remove photo">×</button></div>';
-        preview.querySelector('button').onclick=function(){cameraInput.value='';imageInput.value='';showPreview(null);};
+        preview.innerHTML=selectedFiles.map(function(file,index){
+          const url=URL.createObjectURL(file);
+          return '<div class="chat-preview-card"><img src="'+url+'" alt="Selected photo '+(index+1)+'"><button type="button" class="chat-preview-remove" data-index="'+index+'" aria-label="Remove photo">×</button></div>';
+        }).join('');
+        preview.querySelectorAll('.chat-preview-remove').forEach(function(btn){
+          btn.addEventListener('click',function(){
+            const index=Number(btn.dataset.index);
+            selectedFiles.splice(index,1);
+            syncSelectedFiles();
+            showPreview();
+          });
+        });
         syncComposer();
       }
+
+      function addFiles(files){
+        const incoming=Array.from(files||[]).filter(function(file){return file && file.type && file.type.indexOf('image/')===0;});
+        for(const file of incoming){
+          if(selectedFiles.length>=5)break;
+          selectedFiles.push(file);
+        }
+        syncSelectedFiles();
+        showPreview();
+      }
+
       cameraButton.addEventListener('click',function(){cameraInput.click();});
       imageButton.addEventListener('click',function(){imageInput.click();});
-      cameraInput.addEventListener('change',function(){if(cameraInput.files[0]){imageInput.value='';showPreview(cameraInput.files[0]);}});
-      imageInput.addEventListener('change',function(){if(imageInput.files[0]){cameraInput.value='';showPreview(imageInput.files[0]);}});
+      cameraInput.addEventListener('change',function(){
+        if(cameraInput.files.length)addFiles(cameraInput.files);
+        cameraInput.value='';
+      });
+      imageInput.addEventListener('change',function(){
+        if(imageInput.files.length){
+          // The input may already contain selected files. Rebuild from the
+          // browser's current selection, preserving the accumulated picker list.
+          addFiles(imageInput.files);
+        }
+      });
       box.addEventListener('input',function(){scheduleTyping();syncComposer();});
       box.addEventListener('focus',function(){
         syncKeyboard();
@@ -287,16 +343,20 @@
         if(chatBlocked)return;
         if(sending)return;
         const body=box.value.trim();
-        const file=cameraInput.files[0]||imageInput.files[0];
-        if(!body && !file)return;
+        const filesToSend=selectedFiles.slice(0,5);
+        if(!body && !filesToSend.length)return;
         sending=true;
         clearTimeout(typingTimer);
         tellTyping(false);
 
-        const data=new FormData(form);
+        const data=new FormData();
+        data.append('body',body);
+        filesToSend.forEach(function(file){data.append('images',file,file.name);});
         const pending=document.createElement('div');
         pending.className='message-row mine';
-        const img=file?'<img class="message-image" src="'+URL.createObjectURL(file)+'" alt="Photo being sent">':'';
+        const img=filesToSend.map(function(file){
+          return '<div class="message-image-wrap"><img class="message-image" src="'+URL.createObjectURL(file)+'" alt="Photo being sent"></div>';
+        }).join('');
         pending.innerHTML='<div class="message-bubble mine pending-message">'+img+(body?'<p>'+esc(body)+'</p>':'')+'<div class="send-progress" aria-label="Sending message"><span></span><span></span><span></span></div></div>';
         thread.insertBefore(pending,typingIndicator);
         scrollLatest(true);
@@ -305,8 +365,9 @@
         // button disappears until the user starts another message.
         box.value='';
         cameraInput.value='';
-        imageInput.value='';
-        showPreview(null);
+        selectedFiles=[];
+        syncSelectedFiles();
+        showPreview();
         syncComposer();
         box.focus({preventScroll:true});
         sendButton.classList.add('sending');
@@ -322,10 +383,6 @@
           pending.remove();
           // Restore the text if the network request failed so the user can retry.
           box.value=body;
-          if(file){
-            // The browser does not allow programmatic file restoration; the photo
-            // picker remains available for a retry.
-          }
           syncComposer();
         }finally{
           sendButton.disabled=false;
