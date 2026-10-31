@@ -239,8 +239,7 @@
 .message-bubble.mine{background:var(--green);border-color:var(--green);color:#fff;border-bottom-right-radius:7px}
 .message-bubble.theirs{background:#fff;color:var(--ink);border-bottom-left-radius:7px}
 .message-bubble p{margin:0;white-space:pre-wrap;line-height:1.45;font-size:.96rem}
-.message-image{display:block;max-width:min(310px,70vw);max-height:360px;width:auto;height:auto;border-radius:14px;object-fit:cover;margin:0 0 7px}
-.message-bubble .message-image:last-child{margin-bottom:0}
+.message-image-wrap{display:flex;flex-direction:column;align-items:flex-start;gap:7px}.message-image{display:block;max-width:min(310px,70vw);max-height:360px;width:auto;height:auto;border-radius:14px;object-fit:cover}.message-download{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 12px;border-radius:10px;background:#edf5f1;color:var(--green);font-size:.78rem;font-weight:800;text-decoration:none;border:1px solid #d5e5de}.message-bubble.mine .message-download{background:#fff;color:var(--green)}.message-download:hover{transform:translateY(-1px)}
 .empty-chat-note{margin:auto;text-align:center}
 .chat-image-preview{padding-top:8px}
 .chat-preview-card{position:relative;display:inline-block}

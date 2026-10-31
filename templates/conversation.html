@@ -29,7 +29,7 @@
             </div>
           {% endif %}
           <div class="message-bubble {{ 'mine' if m.sender_id == current_id else 'theirs' }}">
-            {% if m.image_name %}<img class="message-image" src="{{ url_for('message_image', filename=m.image_name) }}" alt="Photo sent in chat">{% endif %}
+            {% if m.image_name %}<div class="message-image-wrap"><img class="message-image" src="{{ url_for('message_image', filename=m.image_name) }}" alt="Photo sent in chat">{% if m.sender_id != current_id %}<a class="message-download" href="{{ url_for('download_message_image', message_id=m.id) }}" download aria-label="Download photo">Download</a>{% endif %}</div>{% endif %}
             {% if m.body %}<p>{{ m.body }}</p>{% endif %}
             <time>{{ eat_time(m.created_at) }}</time>
           </div>
@@ -155,7 +155,7 @@
       });
 
       function esc(v){const d=document.createElement('div');d.textContent=v||'';return d.innerHTML;}
-      function imageMarkup(m){return m.image_url ? '<img class="message-image" src="'+esc(m.image_url)+'" alt="Photo sent in chat">' : ''}
+      function imageMarkup(m){if(!m.image_url)return ''; const img='<img class="message-image" src="'+esc(m.image_url)+'" alt="Photo sent in chat">'; const dl=(Number(m.sender_id)!==Number({{ current_id }})) ? '<a class="message-download" href="'+esc(m.download_url||'')+'" download aria-label="Download photo">Download</a>' : ''; return '<div class="message-image-wrap">'+img+dl+'</div>';}
       function avatarMarkup(m){return '<div class="message-avatar">'+(m.profile_image_url?'<img src="'+esc(m.profile_image_url)+'" alt="">':esc((m.sender||'?').slice(0,1).toUpperCase()))+'</div>';}
 
       function scrollLatest(force){

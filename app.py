@@ -1459,7 +1459,7 @@ def conversation_state(conversation_id):
     blocked=blocked_by_me or blocked_by_other
     sid=session['student_id']
     visible_messages=visible_messages_for(c, sid)
-    messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':eat_time(m.created_at)} for m in visible_messages]
+    messages=[{'id':m.id,'body':m.body or '','image_name':m.image_name,'image_url':(url_for('message_image', filename=m.image_name) if m.image_name else None),'download_url':(url_for('download_message_image', message_id=m.id) if m.image_name else None),'sender_id':m.sender_id,'sender':m.sender.username,'profile_picture':m.sender.profile_picture,'profile_image_url':(url_for('profile_image', filename=m.sender.profile_picture) if m.sender.profile_picture else None),'time':eat_time(m.created_at)} for m in visible_messages]
     other_id=c.seller_id if sid==c.buyer_id else c.buyer_id
 
     # While the student is actively inside this conversation, every incoming
@@ -1537,6 +1537,22 @@ def profile_image(filename): return send_from_directory(PROFILE_UPLOADS, filenam
 @app.route('/uploads/messages/<path:filename>')
 @student_required
 def message_image(filename): return send_from_directory(MESSAGE_UPLOADS, filename)
+
+@app.route('/message/<int:message_id>/download')
+@student_required
+def download_message_image(message_id):
+    message = db.session.get(Message, message_id) or abort(404)
+    conversation = db.session.get(Conversation, message.conversation_id) or abort(404)
+    if session['student_id'] not in {conversation.buyer_id, conversation.seller_id}:
+        abort(403)
+    if not message.image_name:
+        abort(404)
+    return send_from_directory(
+        MESSAGE_UPLOADS,
+        message.image_name,
+        as_attachment=True,
+        download_name=f'CampusLoop-photo-{message.id}.{message.image_name.rsplit(".", 1)[-1]}'
+    )
 
 @app.route('/contact-us')
 @student_required
