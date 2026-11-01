@@ -613,6 +613,25 @@ def admin_required(fn):
         return fn(*args, **kwargs)
     return wrapper
 
+@app.route('/.well-known/assetlinks.json')
+def assetlinks():
+    return '''
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.campusloop.app",
+      "sha256_cert_fingerprints": [
+        "32:BB:D8:7F:EF:BE:4A:E2:48:8C:90:5C:9A:11:D8:49:94:B7:4D:1C:9D:DD:0D:A6:77:B8:17:42:16:2A:21:47"
+      ]
+    }
+  }
+]
+''', 200, {'Content-Type': 'application/json'}
+
 @app.route('/')
 def home():
     # New visitors see the welcome/entry page. Logged-in students go straight to the marketplace.
@@ -716,8 +735,8 @@ def register():
           <p>Please verify your email address so your account can receive marketplace and account-recovery emails.</p>
           <p><a href="{verify_link}" style="display:inline-block;background:#14856c;color:#fff;text-decoration:none;padding:13px 20px;border-radius:10px;font-weight:700">Verify my email</a></p>
           <p style="color:#66776f;font-size:13px">This verification link expires in 30 minutes. If you did not create this account, you can ignore this email.</p>
-          <p>— CampusLoop Team</p></div></div>'''
-        sent = send_email(student.email, 'Welcome to CampusLoop — verify your email',
+          <p>â€” CampusLoop Team</p></div></div>'''
+        sent = send_email(student.email, 'Welcome to CampusLoop â€” verify your email',
                           f'Welcome to CampusLoop, {full_name}! Your account was created successfully and is ready for verification. Verify your email here: {verify_link}', html)
         if sent:
             flash('Welcome to CampusLoop! Check your email and verify your address before signing in.', 'success')
@@ -754,7 +773,7 @@ def forgot_password():
             serializer = URLSafeTimedSerializer(app.config['SECRET_KEY'])
             token = serializer.dumps({'student_id': student.id}, salt='campusloop-password-reset')
             reset_link = url_for('reset_password', token=token, _external=True)
-            html = f'''<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#17342b"><h2>Reset your CampusLoop password</h2><p>Hello {student.full_name},</p><p>We received a request to reset your password.</p><p><a href="{reset_link}" style="display:inline-block;background:#14856c;color:#fff;text-decoration:none;padding:13px 20px;border-radius:10px;font-weight:700">Reset password</a></p><p>This link expires in 30 minutes and can only be used for your account.</p><p>If you did not request this, ignore this email.</p><p>— CampusLoop Security</p></div>'''
+            html = f'''<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#17342b"><h2>Reset your CampusLoop password</h2><p>Hello {student.full_name},</p><p>We received a request to reset your password.</p><p><a href="{reset_link}" style="display:inline-block;background:#14856c;color:#fff;text-decoration:none;padding:13px 20px;border-radius:10px;font-weight:700">Reset password</a></p><p>This link expires in 30 minutes and can only be used for your account.</p><p>If you did not request this, ignore this email.</p><p>â€” CampusLoop Security</p></div>'''
             sent = send_email(student.email, 'Reset your CampusLoop password',
                               f'''Hello {student.full_name},\n\nReset your CampusLoop password here. The link expires in 30 minutes:\n\n{reset_link}\n\nIf you did not request this, ignore this email.''', html)
             if not sent:
@@ -1268,7 +1287,7 @@ def delete_listing(listing_id):
     title = listing.title
     permanently_delete_listing(listing)
     db.session.commit()
-    flash(f'Listing “{title}” was permanently deleted.', 'success')
+    flash(f'Listing â€œ{title}â€ was permanently deleted.', 'success')
     return redirect(url_for('my_listings'))
 
 @app.route('/listing/<int:listing_id>/sold', methods=['POST'])
@@ -1516,9 +1535,9 @@ def inbox_state():
         other_id = c.seller_id if c.buyer_id == sid else c.buyer_id
         other = db.session.get(Student, other_id)
         body = (latest.body or '').strip() if latest else ''
-        preview = body if body else ('📷 Photo' if latest and latest.image_name else 'Start the conversation about this listing.')
+        preview = body if body else ('ðŸ“· Photo' if latest and latest.image_name else 'Start the conversation about this listing.')
         if len(preview) > 64:
-            preview = preview[:61].rstrip() + '…'
+            preview = preview[:61].rstrip() + 'â€¦'
         state[str(c.id)] = {
             'unread': sum(1 for m in visible if m.sender_id != sid and m.id > last_read_id),
             'total': len(visible),
@@ -1762,7 +1781,7 @@ def admin_categories():
         action=request.form.get('action','add')
         name=request.form.get('name','').strip()
         if action == 'add':
-            if not name or len(name)>80: flash('Enter a category name of 1–80 characters.', 'danger')
+            if not name or len(name)>80: flash('Enter a category name of 1â€“80 characters.', 'danger')
             elif Category.query.filter(db.func.lower(Category.name)==name.lower()).first(): flash('That category already exists.', 'warning')
             else:
                 specs=[]
@@ -1773,7 +1792,7 @@ def admin_categories():
                 db.session.add(Category(name=name, specifications=specs_json(specs), buying_tips=json.dumps(tips, ensure_ascii=False))); db.session.commit(); flash('Category added.', 'success')
         elif action == 'edit':
             category=db.session.get(Category, request.form.get('category_id', type=int)) or abort(404)
-            if not name or len(name)>80: flash('Enter a category name of 1–80 characters.', 'danger')
+            if not name or len(name)>80: flash('Enter a category name of 1â€“80 characters.', 'danger')
             elif Category.query.filter(db.func.lower(Category.name)==name.lower(), Category.id!=category.id).first(): flash('That category name already exists.', 'warning')
             else:
                 specs=[]
@@ -1809,12 +1828,12 @@ def admin_locations():
     if request.method == 'POST':
         action=request.form.get('action','add'); name=request.form.get('name','').strip()
         if action=='add':
-            if not name or len(name)>80: flash('Enter a location name of 1–80 characters.', 'danger')
+            if not name or len(name)>80: flash('Enter a location name of 1â€“80 characters.', 'danger')
             elif Location.query.filter(db.func.lower(Location.name)==name.lower()).first(): flash('That location already exists.', 'warning')
             else: db.session.add(Location(name=name)); db.session.commit(); flash('Location added.', 'success')
         elif action=='edit':
             location=db.session.get(Location, request.form.get('location_id', type=int)) or abort(404)
-            if not name or len(name)>80: flash('Enter a location name of 1–80 characters.', 'danger')
+            if not name or len(name)>80: flash('Enter a location name of 1â€“80 characters.', 'danger')
             elif Location.query.filter(db.func.lower(Location.name)==name.lower(), Location.id!=location.id).first(): flash('That location already exists.', 'warning')
             else: location.name=name; db.session.commit(); flash('Location updated.', 'success')
         return redirect(url_for('admin_locations'))
@@ -1895,17 +1914,17 @@ def admin_listing_action(listing_id, action):
             send_notice(
                 seller,
                 'Listing rejected',
-                f'Your CampusLoop listing “{title}” was rejected and is no longer visible in the marketplace.\n\nReason: {reason_text}\n\nYou may delete the rejected listing from My Listings or contact the CampusLoop team if you need clarification.',
+                f'Your CampusLoop listing â€œ{title}â€ was rejected and is no longer visible in the marketplace.\n\nReason: {reason_text}\n\nYou may delete the rejected listing from My Listings or contact the CampusLoop team if you need clarification.',
             )
         listing.status = 'rejected'
         db.session.commit()
-        flash(f'Listing “{title}” was rejected. The student was emailed.', 'success')
+        flash(f'Listing â€œ{title}â€ was rejected. The student was emailed.', 'success')
         return redirect(url_for('admin_dashboard'))
 
     if action == 'delete':
         permanently_delete_listing(listing)
         db.session.commit()
-        flash(f'Listing “{title}” was permanently deleted from the database.', 'success')
+        flash(f'Listing â€œ{title}â€ was permanently deleted from the database.', 'success')
         return redirect(url_for('admin_dashboard'))
 
     abort(404)
