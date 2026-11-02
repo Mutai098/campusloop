@@ -17,16 +17,23 @@
 <header class="top">
   <a class="brand" href="{{ url_for('home') }}" aria-label="CampusLoop home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3.75A2.25 2.25 0 0 1 8.25 1.5h7.5A2.25 2.25 0 0 1 18 3.75V22l-6-3.75L6 22V3.75Z"></path></svg></span> CampusLoop</a>
   {% if session.get('student_id') %}
-  <a class="mobile-profile-link" href="{{ url_for('profile') }}" aria-label="My Profile" title="My Profile">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20c.7-3.3 2.8-5 6.5-5s5.8 1.7 6.5 5"></path></svg>
-  </a>
+  <div class="mobile-top-actions">
+    <a class="mobile-notification-link" href="{{ url_for('notifications') }}" aria-label="Notifications" title="Notifications">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>
+      <span class="mobile-notification-badge{% if not notification_unread_count %} hidden{% endif %}">{{ notification_unread_count if notification_unread_count < 100 else '99+' }}</span>
+    </a>
+    <a class="mobile-profile-link" href="{{ url_for('profile') }}" aria-label="My Profile" title="My Profile">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20c.7-3.3 2.8-5 6.5-5s5.8 1.7 6.5 5"></path></svg>
+    </a>
+  </div>
   {% endif %}
   <nav class="desktop-nav">
     <a href="{{ url_for('home') }}">Marketplace</a>
     {% if session.get('student_id') %}
       <a href="{{ url_for('my_listings') }}">My listings</a>
       <a href="{{ url_for('favorites') }}">My favourites</a>
-      <a class="inbox-nav" href="{{ url_for('inbox') }}">Inbox <span class="nav-badge inbox-live-badge{% if not inbox_unread_count %} hidden{% endif %}" data-inbox-unread>{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span></a>
+      <a class="inbox-nav" href="{{ url_for('inbox') }}">Messages <span class="nav-badge inbox-live-badge{% if not inbox_unread_count %} hidden{% endif %}" data-inbox-unread>{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span></a>
+      <a class="notification-nav" href="{{ url_for('notifications') }}">Notifications{% if notification_unread_count %} <span class="nav-badge">{{ notification_unread_count if notification_unread_count < 100 else '99+' }}</span>{% endif %}</a>
       <a href="{{ url_for('profile') }}">My Profile</a>
     {% else %}
       <a href="{{ url_for('login') }}">Sign in</a>
@@ -64,8 +71,8 @@
   <a class="mobile-nav-item{% if request.endpoint == 'home' %} active{% endif %}" href="{{ url_for('home') }}">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg><span>Home</span>
   </a>
-  <a class="mobile-nav-item{% if request.endpoint in ['favorites', 'bookmarks'] %} active{% endif %}" href="{{ url_for('favorites') }}">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 20-1.4-1.3C5.6 14.2 3 11.8 3 8.8 3 6.5 4.8 5 7 5c1.3 0 2.6.6 3.4 1.6L12 8.4l1.6-1.8C14.4 5.6 15.7 5 17 5c2.2 0 4 1.5 4 3.8 0 3-2.6 5.4-7.6 9.9z"></path></svg><span>Favourites</span>
+  <a class="mobile-nav-item{% if request.endpoint == 'home' and request.args.get('category') %} active{% endif %}" href="{{ url_for('home') }}#categories">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"></rect><rect x="14" y="4" width="6" height="6" rx="1"></rect><rect x="4" y="14" width="6" height="6" rx="1"></rect><rect x="14" y="14" width="6" height="6" rx="1"></rect></svg><span>Categories</span>
   </a>
   <a class="mobile-nav-item mobile-nav-post{% if request.endpoint in ['sell', 'payment'] %} active{% endif %}" href="{{ url_for('sell') }}" aria-label="Post an item">
     <span class="post-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span><span>Post</span>

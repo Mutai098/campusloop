@@ -642,7 +642,29 @@ def home():
     current_student_id = session.get('student_id')
     if current_student_id:
         listings_query = listings_query.filter(Listing.seller_id != current_student_id)
-    listings = listings_query.order_by(Listing.id.desc()).all()
+    all_listings = listings_query.order_by(Listing.id.desc()).all()
+
+    # Homepage hero slides are built from real approved marketplace photos so the
+    # carousel stays fresh without introducing external image dependencies.
+    carousel_listings = []
+    seen_categories = set()
+    for item in all_listings:
+        key = (item.category or 'Other').strip().lower()
+        if key not in seen_categories:
+            carousel_listings.append(item)
+            seen_categories.add(key)
+        if len(carousel_listings) >= 5:
+            break
+    if len(carousel_listings) < 5:
+        used_ids = {item.id for item in carousel_listings}
+        for item in all_listings:
+            if item.id not in used_ids:
+                carousel_listings.append(item)
+            if len(carousel_listings) >= 5:
+                break
+
+    popular_listings = sorted(all_listings, key=lambda item: (item.views or 0, item.id), reverse=True)[:6]
+    listings = list(all_listings)
     categories = Category.query.filter_by(active=True).order_by(Category.name).all()
     selected = request.args.get('category', '').strip()
     q = request.args.get('q', '').strip()
@@ -658,7 +680,7 @@ def home():
     bookmarked_ids = set()
     if session.get('student_id'):
         bookmarked_ids = {b.listing_id for b in Bookmark.query.filter_by(student_id=session['student_id']).all()}
-    return render_template('home.html', listings=listings, categories=categories, selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''))
+    return render_template('home.html', listings=listings, popular_listings=popular_listings, carousel_listings=carousel_listings, categories=categories, selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''))
 
 def normalize_id(value):
     return re.sub(r'[^A-Z0-9]', '', (value or '').upper())

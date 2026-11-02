@@ -1,9 +1,155 @@
-{% extends 'base.html' %}{% block title %}CampusLoop | Student marketplace{% endblock %}{% block content %}
-<section class="hero"><div><p class="eyebrow">BUY · SELL · CONNECT</p><h1>Your campus.<br><span>Your marketplace.</span></h1><p class="hero-copy">Find useful things from fellow students, inspect before paying, and keep everything campus-focused.</p><div class="hero-actions"><a class="button primary" href="{{ url_for('sell') }}">＋ Post an item</a><a class="button light" href="#listings">Explore listings</a></div></div><div class="hero-art"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="hero-card"><span class="hero-emoji">🎧</span><b>Good finds, close by.</b><small>Made for student life</small></div></div></section>
-<section id="listings" class="section-head"><div><p class="eyebrow">THE LATEST FINDS</p><h2>Fresh on campus</h2></div><span class="muted">Photo · location · price · title</span></section>
-<form class="market-search" method="get" action="{{ url_for('home') }}"><input name="q" value="{{ q }}" placeholder="Search products or sellers..."><select name="category"><option value="">All categories</option>{% for category in categories %}<option value="{{ category.name }}" {% if selected_category == category.name %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select><input type="number" name="min_price" min="0" step="1" value="{{ min_price }}" placeholder="Min price"><input type="number" name="max_price" min="0" step="1" value="{{ max_price }}" placeholder="Max price"><button class="button primary" type="submit">Search</button><a class="button light" href="{{ url_for('home') }}">Clear</a></form>
-<section class="grid">{% for item in listings %}{% set pics=(item.image_names or '').split('|') %}
-<article class="product marketplace-card"><div class="marketplace-media">{% if listing_is_new(item) %}<span class="new-badge">NEW</span>{% endif %}<a class="product-image" href="{{ url_for('listing_detail', listing_id=item.id) }}"><img src="{{ url_for('product_image', filename=pics[0]) }}" alt="{{ item.title }}"></a>{% if session.get('student_id') %}<form class="marketplace-fav-form" method="post" action="{{ url_for('toggle_favorite', listing_id=item.id) }}"><button class="favorite-icon marketplace-fav {{ 'saved' if item.id in bookmarked_ids else '' }}" title="Favourite" aria-label="Favourite">♡</button></form>{% endif %}</div>
-<div class="product-body"><div class="market-card-location">⌖ {{ item.location.name if item.location else 'Location not set' }}</div><div class="market-card-title-row"><h3 class="market-card-title"><a href="{{ url_for('listing_detail', listing_id=item.id) }}">{{ item.title }}</a></h3>{% if item.negotiable %}<span class="negotiable-pill">Negotiable</span>{% endif %}</div><div class="market-card-price">KSh {{ '{:,.0f}'.format(item.price) }}</div>
-<div class="card-actions-row"><span>◉ {{ item.views or 0 }}</span>{% if session.get('student_id') and item.seller_id != session.get('student_id') and not is_blocked_between(session.get('student_id'), item.seller_id) %}<a href="{{ url_for('listing_detail', listing_id=item.id) }}#contact" class="card-action">▰ Chat</a>{% if item.seller.phone %}<a href="tel:{{ item.seller.phone }}" class="card-action">☎ Call</a>{% endif %}{% endif %}</div></div></article>
-{% else %}<div class="empty"><div class="empty-icon">✦</div><h3>Be the first to list something</h3><p>Books, electronics, clothes and room essentials.</p><a class="button primary" href="{{ url_for('sell') }}">Post your first item</a></div>{% endfor %}</section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}CampusLoop | Student marketplace{% endblock %}
+{% block content %}
+<section class="market-home">
+  <div class="market-home-head">
+    <div>
+      <p class="eyebrow">CAMPUS MARKETPLACE</p>
+      <h1 class="market-home-title">Find it. <span>Love it.</span> Loop it.</h1>
+    </div>
+    <a class="market-sell-link" href="{{ url_for('sell') }}">＋ Sell an item</a>
+  </div>
+
+  <form class="market-search market-search-hero" method="get" action="{{ url_for('home') }}" role="search">
+    <span class="market-search-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.7"></circle><path d="m16 16 5 5"></path></svg>
+    </span>
+    <input name="q" value="{{ q }}" placeholder="Search products, services or categories" aria-label="Search the marketplace">
+    <button class="market-search-submit" type="submit">Search</button>
+  </form>
+
+  <div class="category-strip" id="categories" aria-label="Marketplace categories">
+    <a class="category-chip{% if not selected_category %} active{% endif %}" href="{{ url_for('home') }}#marketplace">All</a>
+    {% for category in categories %}
+      <a class="category-chip{% if selected_category == category.name %} active{% endif %}" href="{{ url_for('home', category=category.name) }}#marketplace">{{ category.name }}</a>
+    {% endfor %}
+  </div>
+
+  {% if carousel_listings %}
+  <section class="market-carousel" data-carousel aria-label="CampusLoop marketplace highlights">
+    <div class="market-carousel-track">
+      {% for item in carousel_listings %}
+        {% set pics=(item.image_names or '').split('|') %}
+        <article class="market-slide{% if loop.first %} active{% endif %}" data-slide>
+          <img class="market-slide-image" src="{{ url_for('product_image', filename=pics[0]) }}" alt="{{ item.title }}" loading="{% if loop.first %}eager{% else %}lazy{% endif %}">
+          <div class="market-slide-shade"></div>
+          <div class="market-slide-copy">
+            <p class="market-slide-kicker">{{ item.category }}</p>
+            <h2>Discover {{ item.category }}</h2>
+            <p>Discover useful finds from fellow students on campus.</p>
+            <a class="market-slide-button" href="{{ url_for('home', category=item.category) }}#marketplace">Explore Now <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+    <button class="market-carousel-arrow prev" type="button" data-carousel-prev aria-label="Previous highlight">‹</button>
+    <button class="market-carousel-arrow next" type="button" data-carousel-next aria-label="Next highlight">›</button>
+    <div class="market-carousel-dots" aria-label="Carousel slides">
+      {% for item in carousel_listings %}<button type="button" class="carousel-dot{% if loop.first %} active{% endif %}" data-carousel-dot="{{ loop.index0 }}" aria-label="Go to slide {{ loop.index }}"></button>{% endfor %}
+    </div>
+  </section>
+  {% else %}
+  <section class="market-empty-hero">
+    <div><p class="market-slide-kicker">CAMPUS MARKETPLACE</p><h2>Your next great campus find starts here.</h2><p>Post the first item in your marketplace and help your campus community discover useful things nearby.</p><a class="market-slide-button" href="{{ url_for('sell') }}">Post an Item <span aria-hidden="true">→</span></a></div>
+  </section>
+  {% endif %}
+
+  {% if popular_listings %}
+  <section class="home-section" id="popular">
+    <div class="home-section-head"><div><p class="eyebrow">WHAT STUDENTS ARE VIEWING</p><h2>Popular on campus</h2></div><a href="{{ url_for('home') }}#marketplace">See all →</a></div>
+    <div class="popular-row">
+      {% for item in popular_listings %}
+        {% set pics=(item.image_names or '').split('|') %}
+        <article class="popular-card">
+          <div class="popular-media">
+            <a href="{{ url_for('listing_detail', listing_id=item.id) }}"><img src="{{ url_for('product_image', filename=pics[0]) }}" alt="{{ item.title }}" loading="lazy"></a>
+            {% if session.get('student_id') %}
+            <form class="marketplace-fav-form" method="post" action="{{ url_for('toggle_favorite', listing_id=item.id) }}"><button class="favorite-icon marketplace-fav" title="Favourite" aria-label="Favourite">♡</button></form>
+            {% endif %}
+          </div>
+          <div class="popular-body">
+            <span>{{ item.category }}</span>
+            <h3><a href="{{ url_for('listing_detail', listing_id=item.id) }}">{{ item.title }}</a></h3>
+            <strong>KSh {{ '{:,.0f}'.format(item.price) }}</strong>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="home-section" id="marketplace">
+    <div class="home-section-head">
+      <div><p class="eyebrow">FRESH FINDS</p><h2>{% if selected_category %}{{ selected_category }}{% else %}Latest marketplace listings{% endif %}</h2></div>
+      {% if q %}<span class="muted">Results for “{{ q }}”</span>{% endif %}
+    </div>
+
+    <details class="home-filters">
+      <summary>More filters</summary>
+      <form class="home-filter-form" method="get" action="{{ url_for('home') }}">
+        <input name="q" value="{{ q }}" placeholder="Search again...">
+        <select name="category"><option value="">All categories</option>{% for category in categories %}<option value="{{ category.name }}" {% if selected_category == category.name %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select>
+        <input type="number" name="min_price" min="0" step="1" value="{{ min_price }}" placeholder="Min price">
+        <input type="number" name="max_price" min="0" step="1" value="{{ max_price }}" placeholder="Max price">
+        <button class="button primary" type="submit">Apply</button>
+        <a class="button light" href="{{ url_for('home') }}#marketplace">Clear</a>
+      </form>
+    </details>
+
+    <div class="grid home-listing-grid">
+      {% for item in listings %}
+        {% set pics=(item.image_names or '').split('|') %}
+        <article class="product marketplace-card">
+          <div class="marketplace-media">
+            {% if listing_is_new(item) %}<span class="new-badge">NEW</span>{% endif %}
+            <a class="product-image" href="{{ url_for('listing_detail', listing_id=item.id) }}"><img src="{{ url_for('product_image', filename=pics[0]) }}" alt="{{ item.title }}" loading="lazy"></a>
+            {% if session.get('student_id') %}<form class="marketplace-fav-form" method="post" action="{{ url_for('toggle_favorite', listing_id=item.id) }}"><button class="favorite-icon marketplace-fav {{ 'saved' if item.id in bookmarked_ids else '' }}" title="Favourite" aria-label="Favourite">♡</button></form>{% endif %}
+          </div>
+          <div class="product-body">
+            <div class="market-card-location">⌖ {{ item.location.name if item.location else 'Campus location' }}</div>
+            <div class="market-card-title-row"><h3 class="market-card-title"><a href="{{ url_for('listing_detail', listing_id=item.id) }}">{{ item.title }}</a></h3>{% if item.negotiable %}<span class="negotiable-pill">Negotiable</span>{% endif %}</div>
+            <div class="market-card-price">KSh {{ '{:,.0f}'.format(item.price) }}</div>
+            <div class="card-actions-row"><span>◉ {{ item.views or 0 }}</span>{% if session.get('student_id') and item.seller_id != session.get('student_id') and not is_blocked_between(session.get('student_id'), item.seller_id) %}<a href="{{ url_for('listing_detail', listing_id=item.id) }}#contact" class="card-action">▰ Chat</a>{% if item.seller.phone %}<a href="tel:{{ item.seller.phone }}" class="card-action">☎ Call</a>{% endif %}{% endif %}</div>
+          </div>
+        </article>
+      {% else %}
+        <div class="empty"><div class="empty-icon">✦</div><h3>No listings match this search yet</h3><p>Try another category or search term, or be the first to list something.</p><a class="button primary" href="{{ url_for('sell') }}">Post an item</a></div>
+      {% endfor %}
+    </div>
+  </section>
+</section>
+
+<script>
+(function(){
+  const carousel=document.querySelector('[data-carousel]');
+  if(!carousel) return;
+  const slides=[...carousel.querySelectorAll('[data-slide]')];
+  const dots=[...carousel.querySelectorAll('[data-carousel-dot]')];
+  const prev=carousel.querySelector('[data-carousel-prev]');
+  const next=carousel.querySelector('[data-carousel-next]');
+  let index=0, timer=null;
+  function show(nextIndex){
+    index=(nextIndex+slides.length)%slides.length;
+    slides.forEach((slide,i)=>slide.classList.toggle('active',i===index));
+    dots.forEach((dot,i)=>dot.classList.toggle('active',i===index));
+  }
+  function start(){
+    if(slides.length<2) return;
+    stop();
+    timer=setInterval(()=>show(index+1),5200);
+  }
+  function stop(){if(timer){clearInterval(timer);timer=null;}}
+  prev?.addEventListener('click',()=>{show(index-1);start();});
+  next?.addEventListener('click',()=>{show(index+1);start();});
+  dots.forEach(dot=>dot.addEventListener('click',()=>{show(Number(dot.dataset.carouselDot));start();}));
+  carousel.addEventListener('mouseenter',stop);
+  carousel.addEventListener('mouseleave',start);
+  carousel.addEventListener('focusin',stop);
+  carousel.addEventListener('focusout',start);
+  let touchStart=0;
+  carousel.addEventListener('touchstart',e=>{touchStart=e.changedTouches[0].clientX;stop();},{passive:true});
+  carousel.addEventListener('touchend',e=>{const delta=e.changedTouches[0].clientX-touchStart;if(Math.abs(delta)>45) show(index+(delta<0?1:-1));start();},{passive:true});
+  start();
+})();
+</script>
+{% endblock %}
