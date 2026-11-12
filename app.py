@@ -1,4 +1,4 @@
-import os, uuid, smtplib, base64, hashlib, secrets, json
+import os, uuid, smtplib, base64, hashlib, secrets, json, shutil
 from pathlib import Path
 from functools import wraps
 from email.message import EmailMessage
@@ -26,7 +26,8 @@ PRODUCT_UPLOADS = UPLOAD_ROOT / 'products'
 ID_UPLOADS = UPLOAD_ROOT / 'ids'
 PROFILE_UPLOADS = UPLOAD_ROOT / 'profiles'
 MESSAGE_UPLOADS = UPLOAD_ROOT / 'messages'
-for folder in (INSTANCE_DIR, PRODUCT_UPLOADS, ID_UPLOADS, PROFILE_UPLOADS, MESSAGE_UPLOADS): folder.mkdir(parents=True, exist_ok=True)
+BANNER_UPLOADS = UPLOAD_ROOT / 'banners'
+for folder in (INSTANCE_DIR, PRODUCT_UPLOADS, ID_UPLOADS, PROFILE_UPLOADS, MESSAGE_UPLOADS, BANNER_UPLOADS): folder.mkdir(parents=True, exist_ok=True)
 
 def eat_time(dt):
     """Format stored UTC message timestamps as Kenya/East Africa time."""
@@ -358,6 +359,16 @@ class SiteSetting(db.Model):
     support_email = db.Column(db.String(160), nullable=True)
     updated_at = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now(), nullable=False)
 
+class Banner(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    headline = db.Column(db.String(120), nullable=False)
+    description = db.Column(db.String(240), nullable=True)
+    category = db.Column(db.String(80), nullable=False)
+    image_name = db.Column(db.String(255), nullable=False)
+    active = db.Column(db.Boolean, default=True, nullable=False)
+    sort_order = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
+
 class Notification(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False, index=True)
@@ -680,7 +691,7 @@ def home():
     bookmarked_ids = set()
     if session.get('student_id'):
         bookmarked_ids = {b.listing_id for b in Bookmark.query.filter_by(student_id=session['student_id']).all()}
-    return render_template('home.html', listings=listings, popular_listings=popular_listings, carousel_listings=carousel_listings, categories=categories, selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''))
+    return render_template('home.html', listings=listings, popular_listings=popular_listings, carousel_listings=carousel_listings, banners=Banner.query.filter_by(active=True).order_by(Banner.sort_order, Banner.id).all(), categories=categories, selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''))
 
 def normalize_id(value):
     return re.sub(r'[^A-Z0-9]', '', (value or '').upper())
@@ -1796,6 +1807,74 @@ def admin_contact():
         return redirect(url_for('admin_contact'))
     return render_template('admin_contact.html', contact=contact)
 
+@app.route('/banner-image/<path:filename>')
+def banner_image(filename):
+    # Banner files live alongside other persistent user uploads, not in the deployable code directory.
+    return send_from_directory(BANNER_UPLOADS, filename)
+
+@app.route('/admin/banners', methods=['GET', 'POST'])
+@admin_required
+def admin_banners():
+    categories = Category.query.order_by(Category.name).all()
+    if request.method == 'POST':
+        action = request.form.get('action', 'add')
+        banner_id = request.form.get('banner_id', type=int)
+        banner = db.session.get(Banner, banner_id) if banner_id else None
+        if action in {'add', 'edit'}:
+            headline = request.form.get('headline', '').strip()
+            description = request.form.get('description', '').strip()
+            category = request.form.get('category', '').strip()
+            if action == 'edit' and not banner:
+                abort(404)
+            if not headline or len(headline) > 120 or len(description) > 240:
+                flash('Enter a headline (up to 120 characters) and description (up to 240 characters).', 'danger')
+                return redirect(url_for('admin_banners'))
+            if not category or (not Category.query.filter_by(name=category).first() and not (banner and category == banner.category)):
+                flash('Choose a valid marketplace category for this banner.', 'danger')
+                return redirect(url_for('admin_banners'))
+            upload = request.files.get('photo')
+            new_image = None
+            if upload and upload.filename:
+                try:
+                    new_image = save_upload(upload, BANNER_UPLOADS)
+                except ValueError as exc:
+                    flash(str(exc), 'danger')
+                    return redirect(url_for('admin_banners'))
+            if action == 'add' and not new_image:
+                flash('Choose a banner photo to upload.', 'danger')
+                return redirect(url_for('admin_banners'))
+            if action == 'add':
+                banner = Banner(headline=headline, description=description, category=category,
+                                image_name=new_image, sort_order=(db.session.query(db.func.max(Banner.sort_order)).scalar() or 0) + 1)
+                db.session.add(banner)
+                flash('Banner added to the homepage slider.', 'success')
+            else:
+                banner.headline = headline
+                banner.description = description
+                banner.category = category
+                if new_image:
+                    old_image = banner.image_name
+                    banner.image_name = new_image
+                    if old_image:
+                        (BANNER_UPLOADS / old_image).unlink(missing_ok=True)
+                flash('Banner updated. The homepage will show the new details and photo.', 'success')
+            db.session.commit()
+        elif action == 'toggle':
+            if not banner: abort(404)
+            banner.active = not banner.active
+            db.session.commit()
+            flash('Banner ' + ('activated.' if banner.active else 'hidden from the homepage.'), 'success')
+        elif action == 'delete':
+            if not banner: abort(404)
+            image_path = BANNER_UPLOADS / banner.image_name
+            db.session.delete(banner)
+            db.session.commit()
+            image_path.unlink(missing_ok=True)
+            flash('Banner deleted.', 'success')
+        return redirect(url_for('admin_banners'))
+    banners = Banner.query.order_by(Banner.sort_order, Banner.id).all()
+    return render_template('admin_banners.html', banners=banners, categories=categories)
+
 @app.route('/admin/categories', methods=['GET', 'POST'])
 @admin_required
 def admin_categories():
@@ -1960,6 +2039,22 @@ with app.app_context():
     # Safe startup initialization: create missing tables and add only missing columns.
     # Never drop, reset or replace production data.
     db.create_all()
+    # Seed editable banner records from the bundled artwork on first startup only.
+    if Banner.query.count() == 0:
+        defaults = [
+            ('Find your next tech upgrade', 'Discover phones, laptops and gadgets shared by students.', 'Electronics', 'electronics.webp'),
+            ('Refresh your everyday style', 'Explore clothing, shoes and accessories around campus.', 'Fashion', 'fashion.webp'),
+            ('Make campus life easier', 'Find useful home items and student essentials.', 'Home', 'home-essentials.webp'),
+            ('Skills and services, nearby', 'Connect with students offering useful services.', 'Services', 'student-services.webp'),
+        ]
+        for index, (headline, description, category, filename) in enumerate(defaults, start=1):
+            source = BASE_DIR / 'static' / 'marketplace-banners' / filename
+            if source.exists():
+                destination = BANNER_UPLOADS / filename
+                if not destination.exists(): shutil.copy2(source, destination)
+                db.session.add(Banner(headline=headline, description=description, category=category,
+                                      image_name=filename, active=True, sort_order=index))
+        db.session.commit()
     if SiteSetting.query.first() is None:
         db.session.add(SiteSetting())
         db.session.commit()

@@ -2,11 +2,6 @@
 {% block title %}CampusLoop | Student marketplace{% endblock %}
 {% block content %}
 <section class="market-home">
-  <div class="market-home-intro">
-    <div><p class="eyebrow">YOUR CAMPUS, YOUR MARKETPLACE</p><h1>Discover great finds <span>around campus.</span></h1></div>
-    <a class="market-sell-link" href="{{ url_for('sell') }}"><span aria-hidden="true">＋</span> Sell an item</a>
-  </div>
-
   <form class="market-search market-search-hero" method="get" action="{{ url_for('home') }}" role="search">
     <span class="market-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.7"></circle><path d="m16 16 5 5"></path></svg></span>
     <input name="q" value="{{ q }}" placeholder="Search items, services or categories" aria-label="Search the marketplace">
@@ -20,45 +15,31 @@
     {% endfor %}
   </nav>
 
-  <section class="market-carousel" data-carousel aria-label="Marketplace highlights">
+  {% if banners %}
+  <section class="market-carousel" data-carousel aria-label="CampusLoop marketplace highlights">
     <div class="market-carousel-track">
-      {% if carousel_listings %}
-        {% for item in carousel_listings %}
-          {% set pics=(item.image_names or '').split('|') %}
-          <article class="market-slide{% if loop.first %} active{% endif %}" data-slide>
-            {% if pics and pics[0] %}<img class="market-slide-image" src="{{ url_for('product_image', filename=pics[0]) }}" alt="{{ item.title }}" loading="{% if loop.first %}eager{% else %}lazy{% endif %}">{% else %}<div class="market-slide-image market-slide-placeholder"></div>{% endif %}
-            <div class="market-slide-shade"></div><div class="market-slide-copy">
-              <p class="market-slide-kicker">{{ item.category or 'CAMPUS FINDS' }}</p>
-              <h2>Good finds are closer than you think.</h2>
-              <p>Explore items and services shared by students in your campus community.</p>
-              <a class="market-slide-button" href="{{ url_for('home', category=item.category) }}#marketplace">Explore listings <span aria-hidden="true">→</span></a>
-            </div>
-          </article>
-        {% endfor %}
-      {% else %}
-        {% set promo_slides = [
-          ('Find your next tech upgrade','Electronics and gadgets from fellow students.','Electronics','https://images.unsplash.com/photo-1496181133206-80ce9b88a853?auto=format&fit=crop&w=1500&q=85'),
-          ('Refresh your everyday style','Discover fashion, shoes and accessories around campus.','Fashion','https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1500&q=85'),
-          ('Make campus life easier','Explore useful home finds, books and student essentials.','Home','https://images.unsplash.com/photo-1494438639946-1ebd1d20bf85?auto=format&fit=crop&w=1500&q=85'),
-          ('Skills and services, nearby','Connect with students offering helpful services.','Services','https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1500&q=85')
-        ] %}
-        {% for headline,description,category,photo in promo_slides %}
-          <article class="market-slide{% if loop.first %} active{% endif %}" data-slide>
-            <img class="market-slide-image" src="{{ photo }}" alt="Campus marketplace {{ category|lower }}" loading="{% if loop.first %}eager{% else %}lazy{% endif %}">
-            <div class="market-slide-shade"></div><div class="market-slide-copy">
-              <p class="market-slide-kicker">MADE FOR CAMPUS LIFE</p><h2>{{ headline }}</h2><p>{{ description }}</p>
-              <a class="market-slide-button" href="{{ url_for('home', category=category) }}#marketplace">Explore {{ category }} <span aria-hidden="true">→</span></a>
-            </div>
-          </article>
-        {% endfor %}
-      {% endif %}
+      {% for slide in banners %}
+        <article class="market-slide{% if loop.first %} active{% endif %}" data-slide>
+          <img class="market-slide-image" src="{{ url_for('banner_image', filename=slide.image_name) }}" alt="{{ slide.category }} on CampusLoop" {% if loop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
+          <div class="market-slide-shade"></div>
+          <div class="market-slide-copy">
+            <p class="market-slide-kicker">{{ slide.category|upper }} · MADE FOR CAMPUS LIFE</p>
+            <h2>{{ slide.headline }}</h2>
+            <p>{{ slide.description }}</p>
+            <a class="market-slide-button" href="{{ url_for('home', category=slide.category) }}#marketplace">Explore {{ slide.category }} <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+      {% endfor %}
     </div>
+    {% if banners|length > 1 %}
     <button class="market-carousel-arrow prev" type="button" data-carousel-prev aria-label="Previous highlight">‹</button>
     <button class="market-carousel-arrow next" type="button" data-carousel-next aria-label="Next highlight">›</button>
     <div class="market-carousel-dots" aria-label="Carousel slides">
-      {% if carousel_listings %}{% for item in carousel_listings %}<button type="button" class="carousel-dot{% if loop.first %} active{% endif %}" data-carousel-dot="{{ loop.index0 }}" aria-label="Go to slide {{ loop.index }}"></button>{% endfor %}{% else %}{% for n in range(4) %}<button type="button" class="carousel-dot{% if loop.first %} active{% endif %}" data-carousel-dot="{{ loop.index0 }}" aria-label="Go to slide {{ loop.index }}"></button>{% endfor %}{% endif %}
+      {% for slide in banners %}<button type="button" class="carousel-dot{% if loop.first %} active{% endif %}" data-carousel-dot="{{ loop.index0 }}" aria-label="Go to slide {{ loop.index }}"></button>{% endfor %}
     </div>
+    {% endif %}
   </section>
+  {% endif %}
 
   {% if popular_listings %}
   <section class="home-section" id="popular">
@@ -142,7 +123,7 @@
   function start(){
     if(slides.length<2) return;
     stop();
-    timer=setInterval(()=>show(index+1),5200);
+    timer=setInterval(()=>show(index+1),2000);
   }
   function stop(){if(timer){clearInterval(timer);timer=null;}}
   prev?.addEventListener('click',()=>{show(index-1);start();});

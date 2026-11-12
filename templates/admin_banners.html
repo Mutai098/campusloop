@@ -1,0 +1,43 @@
+{% extends 'admin_base.html' %}
+{% block title %}Manage homepage banners | CampusLoop{% endblock %}
+{% block content %}
+<div class="admin-head">
+  <div><p class="eyebrow">HOMEPAGE PROMOTIONS</p><h1>Banner management</h1><p class="muted">Upload and manage the photos shown in the marketplace slider. Each banner is linked to a marketplace category.</p></div>
+  <a class="button light" href="{{ url_for('admin_dashboard') }}">Back to overview</a>
+</div>
+<section class="panel banner-admin-intro">
+  <h2>Add a homepage banner</h2>
+  <p class="muted">Use a clear landscape photo. JPG, PNG and WEBP images are supported. The slider advances automatically every 2 seconds.</p>
+  <form class="admin-form banner-edit-form" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="action" value="add">
+    <label>Banner headline<input name="headline" maxlength="120" placeholder="e.g. Find your next tech upgrade" required></label>
+    <label>Short description<textarea name="description" maxlength="240" rows="2" placeholder="A short message displayed over the photo"></textarea></label>
+    <label>Marketplace category<select name="category" required><option value="">Choose the category this banner represents</option>{% for category in categories %}<option value="{{ category.name }}">{{ category.name }}</option>{% endfor %}</select></label>
+    <label>Banner photo<input type="file" name="photo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" required></label>
+    <button class="button primary" type="submit">Add banner</button>
+  </form>
+</section>
+<div class="banner-manager-heading"><div><h2>Current banners</h2><p class="muted">Edit the image or category whenever you need. Hidden banners do not appear on the homepage.</p></div><span class="status approved">{{ banners|selectattr('active')|list|length }} active</span></div>
+<div class="banner-manager-grid">
+{% for banner in banners %}
+  <section class="panel banner-manager-card">
+    <div class="banner-manager-preview"><img src="{{ url_for('banner_image', filename=banner.image_name) }}" alt="{{ banner.category }} banner"><span class="banner-category-label">{{ banner.category }}</span></div>
+    <form class="admin-form banner-edit-form" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="action" value="edit"><input type="hidden" name="banner_id" value="{{ banner.id }}">
+      <label>Headline<input name="headline" maxlength="120" value="{{ banner.headline }}" required></label>
+      <label>Description<textarea name="description" maxlength="240" rows="2">{{ banner.description or '' }}</textarea></label>
+      <label>Category<select name="category" required>{% if banner.category not in categories|map(attribute='name')|list %}<option value="{{ banner.category }}" selected>{{ banner.category }} (existing banner category)</option>{% endif %}{% for category in categories %}<option value="{{ category.name }}" {% if banner.category == category.name %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select></label>
+      <label>Replace photo <small class="muted">Leave empty to keep the current photo.</small><input type="file" name="photo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"></label>
+      <button class="button primary" type="submit">Save banner changes</button>
+    </form>
+    <div class="banner-manager-actions">
+      <span class="status {{ 'approved' if banner.active else 'suspended' }}">{{ 'Visible on homepage' if banner.active else 'Hidden' }}</span>
+      <form method="post"><input type="hidden" name="action" value="toggle"><input type="hidden" name="banner_id" value="{{ banner.id }}"><button class="mini" type="submit">{{ 'Hide' if banner.active else 'Activate' }}</button></form>
+      <form method="post" onsubmit="return confirm('Permanently delete this banner?');"><input type="hidden" name="action" value="delete"><input type="hidden" name="banner_id" value="{{ banner.id }}"><button class="mini danger-btn" type="submit">Delete</button></form>
+    </div>
+  </section>
+{% else %}
+  <section class="panel"><p>No banners have been added yet. Add one above to display it on the homepage.</p></section>
+{% endfor %}
+</div>
+{% endblock %}

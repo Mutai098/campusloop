@@ -71,8 +71,8 @@
   <a class="mobile-nav-item{% if request.endpoint == 'home' %} active{% endif %}" href="{{ url_for('home') }}">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg><span>Home</span>
   </a>
-  <a class="mobile-nav-item{% if request.endpoint == 'home' and request.args.get('category') %} active{% endif %}" href="{{ url_for('home') }}#categories">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"></rect><rect x="14" y="4" width="6" height="6" rx="1"></rect><rect x="4" y="14" width="6" height="6" rx="1"></rect><rect x="14" y="14" width="6" height="6" rx="1"></rect></svg><span>Categories</span>
+  <a class="mobile-nav-item{% if request.endpoint == 'favorites' %} active{% endif %}" href="{{ url_for('favorites') }}" aria-label="My favourites">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 10.2-8.8 10.2S3.2 13.9 3.2 8.8A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.6Z"></path></svg><span>Favourites</span>
   </a>
   <a class="mobile-nav-item mobile-nav-post{% if request.endpoint in ['sell', 'payment'] %} active{% endif %}" href="{{ url_for('sell') }}" aria-label="Post an item">
     <span class="post-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span><span>Post</span>
