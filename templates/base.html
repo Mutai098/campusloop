@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}CampusLoop{% endblock %}</title>
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <link rel="manifest" href="{{ url_for('pwa_manifest') }}">
@@ -14,42 +14,9 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% if request.endpoint == 'conversation_view' %}conversation-page{% endif %}">
-{% if request.endpoint != 'home' %}
-<header class="top">
-  <a class="brand" href="{{ url_for('home') }}" aria-label="CampusLoop home"><span class="brand-mark" aria-hidden="true"><img src="{{ url_for('static', filename='campusloop-mark.svg') }}" alt=""></span> CampusLoop</a>
-  {% if session.get('student_id') %}
-  <div class="mobile-top-actions" aria-label="Quick navigation">
-    <a class="mobile-quick-link" href="{{ url_for('inbox') }}" aria-label="Inbox" title="Inbox">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"></path><path d="m4 7 8 6 8-6"></path></svg>
-      <span class="mobile-notification-badge{% if not inbox_unread_count %} hidden{% endif %}">{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span>
-    </a>
-    <a class="mobile-quick-link" href="{{ url_for('favorites') }}" aria-label="Favourites" title="Favourites">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 10.2-8.8 10.2S3.2 13.9 3.2 8.8A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.6Z"></path></svg>
-    </a>
-    <a class="mobile-profile-link" href="{{ url_for('profile') }}" aria-label="My Profile" title="My Profile">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20c.7-3.3 2.8-5 6.5-5s5.8 1.7 6.5 5"></path></svg>
-    </a>
-  </div>
-  {% endif %}
-  <nav class="desktop-nav">
-    <a href="{{ url_for('home') }}">Marketplace</a>
-    {% if session.get('student_id') %}
-      <a href="{{ url_for('my_listings') }}">My listings</a>
-      <a href="{{ url_for('favorites') }}">My favourites</a>
-      <a class="inbox-nav" href="{{ url_for('inbox') }}">Messages <span class="nav-badge inbox-live-badge{% if not inbox_unread_count %} hidden{% endif %}" data-inbox-unread>{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span></a>
-      <a class="notification-nav" href="{{ url_for('notifications') }}">Notifications{% if notification_unread_count %} <span class="nav-badge">{{ notification_unread_count if notification_unread_count < 100 else '99+' }}</span>{% endif %}</a>
-      <a href="{{ url_for('profile') }}">My Profile</a>
-    {% else %}
-      <a href="{{ url_for('login') }}">Sign in</a>
-      <a class="nav-cta" href="{{ url_for('register') }}">Join campus</a>
-    {% endif %}
-  </nav>
-</header>
-{% endif %}
-
 <div class="page-loading-overlay" id="pageLoadingOverlay" aria-hidden="true"><div class="page-loading-card"><span class="page-loading-spinner" aria-hidden="true"></span><span>Loading CampusLoop…</span></div></div>
 
-<main class="wrap">
+<main class="wrap{% if request.endpoint == 'home' %} home-wrap{% endif %}">
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% for category,message in messages %}<div class="alert {{ category }}">{{ message }}</div>{% endfor %}
   {% endwith %}

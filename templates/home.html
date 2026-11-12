@@ -9,6 +9,9 @@
         <span><strong>CampusLoop</strong><small>Your campus marketplace</small></span>
       </a>
     </div>
+    <a class="new-on-campus-top-link" href="{% if recent_listings %}#just-listed{% else %}#marketplace{% endif %}">
+      <span class="new-on-campus-dot" aria-hidden="true"></span> New on Campus <span aria-hidden="true">→</span>
+    </a>
     <form class="market-search market-search-hero" method="get" action="{{ url_for('home') }}" role="search">
     <span class="market-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.7"></circle><path d="m16 16 5 5"></path></svg></span>
     <input name="q" value="{{ q }}" placeholder="Search items, services or categories" aria-label="Search the marketplace">
@@ -152,7 +155,7 @@
   function start(){
     if(slides.length<2) return;
     stop();
-    timer=setInterval(()=>show(index+1),2000);
+    timer=setInterval(()=>show(index+1),4000);
   }
   function stop(){if(timer){clearInterval(timer);timer=null;}}
   prev?.addEventListener('click',()=>{show(index-1);start();});
