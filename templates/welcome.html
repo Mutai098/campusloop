@@ -3,9 +3,7 @@
 {% block content %}
 <section class="welcome-page">
   <div class="welcome-copy">
-    <div class="welcome-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24"><path d="M6.5 4.5A2.5 2.5 0 0 1 9 2h6a2.5 2.5 0 0 1 2.5 2.5V21l-5.5-3.6L6.5 21z"></path></svg>
-    </div>
+    <div class="welcome-mark" aria-hidden="true"><img src="{{ url_for('static', filename='campusloop-mark.svg') }}" alt=""></div>
     <p class="eyebrow">WELCOME TO CAMPUSLOOP</p>
     <h1>Good finds.<br><span>Close to campus.</span></h1>
     <p class="welcome-lead">Buy, sell and connect with fellow students. Find useful items, meet trusted campus sellers, and inspect before you pay.</p>
@@ -19,9 +17,7 @@
     <div class="welcome-orbit welcome-orbit-one"></div>
     <div class="welcome-orbit welcome-orbit-two"></div>
     <div class="welcome-card welcome-card-main">
-      <div class="welcome-card-icon">
-        <svg viewBox="0 0 24 24"><path d="M6.5 4.5A2.5 2.5 0 0 1 9 2h6a2.5 2.5 0 0 1 2.5 2.5V21l-5.5-3.6L6.5 21z"></path></svg>
-      </div>
+      <div class="welcome-card-icon"><img src="{{ url_for('static', filename='campusloop-mark.svg') }}" alt=""></div>
       <strong>CampusLoop</strong>
       <span>Your campus marketplace</span>
     </div>

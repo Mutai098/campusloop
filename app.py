@@ -688,10 +688,11 @@ def home():
     if selected: listings = [item for item in listings if item.category == selected]
     if min_price: listings = [item for item in listings if item.price >= min_price]
     if max_price: listings = [item for item in listings if item.price <= max_price]
+    recent_listings = [item for item in listings if listing_is_new(item)][:6]
     bookmarked_ids = set()
     if session.get('student_id'):
         bookmarked_ids = {b.listing_id for b in Bookmark.query.filter_by(student_id=session['student_id']).all()}
-    return render_template('home.html', listings=listings, popular_listings=popular_listings, carousel_listings=carousel_listings, banners=Banner.query.filter_by(active=True).order_by(Banner.sort_order, Banner.id).all(), categories=categories, selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''))
+    return render_template('home.html', listings=listings, recent_listings=recent_listings, popular_listings=popular_listings, carousel_listings=carousel_listings, banners=Banner.query.filter_by(active=True).order_by(Banner.sort_order, Banner.id).all(), categories=categories, selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''))
 
 def normalize_id(value):
     return re.sub(r'[^A-Z0-9]', '', (value or '').upper())

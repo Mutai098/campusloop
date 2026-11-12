@@ -14,13 +14,17 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="{% if request.endpoint == 'conversation_view' %}conversation-page{% endif %}">
+{% if request.endpoint != 'home' %}
 <header class="top">
-  <a class="brand" href="{{ url_for('home') }}" aria-label="CampusLoop home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3.75A2.25 2.25 0 0 1 8.25 1.5h7.5A2.25 2.25 0 0 1 18 3.75V22l-6-3.75L6 22V3.75Z"></path></svg></span> CampusLoop</a>
+  <a class="brand" href="{{ url_for('home') }}" aria-label="CampusLoop home"><span class="brand-mark" aria-hidden="true"><img src="{{ url_for('static', filename='campusloop-mark.svg') }}" alt=""></span> CampusLoop</a>
   {% if session.get('student_id') %}
-  <div class="mobile-top-actions">
-    <a class="mobile-notification-link" href="{{ url_for('notifications') }}" aria-label="Notifications" title="Notifications">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M10 21h4"></path></svg>
-      <span class="mobile-notification-badge{% if not notification_unread_count %} hidden{% endif %}">{{ notification_unread_count if notification_unread_count < 100 else '99+' }}</span>
+  <div class="mobile-top-actions" aria-label="Quick navigation">
+    <a class="mobile-quick-link" href="{{ url_for('inbox') }}" aria-label="Inbox" title="Inbox">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"></path><path d="m4 7 8 6 8-6"></path></svg>
+      <span class="mobile-notification-badge{% if not inbox_unread_count %} hidden{% endif %}">{{ inbox_unread_count if inbox_unread_count < 100 else '99+' }}</span>
+    </a>
+    <a class="mobile-quick-link" href="{{ url_for('favorites') }}" aria-label="Favourites" title="Favourites">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.8c0 5.1-8.8 10.2-8.8 10.2S3.2 13.9 3.2 8.8A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.6Z"></path></svg>
     </a>
     <a class="mobile-profile-link" href="{{ url_for('profile') }}" aria-label="My Profile" title="My Profile">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.2"></circle><path d="M5.5 20c.7-3.3 2.8-5 6.5-5s5.8 1.7 6.5 5"></path></svg>
@@ -41,6 +45,7 @@
     {% endif %}
   </nav>
 </header>
+{% endif %}
 
 <div class="page-loading-overlay" id="pageLoadingOverlay" aria-hidden="true"><div class="page-loading-card"><span class="page-loading-spinner" aria-hidden="true"></span><span>Loading CampusLoop…</span></div></div>
 

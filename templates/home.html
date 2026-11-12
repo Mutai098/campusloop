@@ -1,19 +1,27 @@
 {% extends 'base.html' %}
 {% block title %}CampusLoop | Student marketplace{% endblock %}
 {% block content %}
-<section class="market-home">
-  <form class="market-search market-search-hero" method="get" action="{{ url_for('home') }}" role="search">
+<section class="market-home{% if not listings %} market-home-empty{% endif %}">
+  <div class="marketplace-sticky-header">
+    <div class="marketplace-brand-row">
+      <a class="marketplace-brand-lockup" href="{{ url_for('home') }}" aria-label="CampusLoop home">
+        <img src="{{ url_for('static', filename='campusloop-mark.svg') }}" alt="CampusLoop logo">
+        <span><strong>CampusLoop</strong><small>Your campus marketplace</small></span>
+      </a>
+    </div>
+    <form class="market-search market-search-hero" method="get" action="{{ url_for('home') }}" role="search">
     <span class="market-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.7"></circle><path d="m16 16 5 5"></path></svg></span>
     <input name="q" value="{{ q }}" placeholder="Search items, services or categories" aria-label="Search the marketplace">
     <button class="market-search-submit" type="submit" aria-label="Search">Search <span aria-hidden="true">→</span></button>
-  </form>
+    </form>
 
-  <nav class="category-strip" id="categories" aria-label="Marketplace categories">
+    <nav class="category-strip" id="categories" aria-label="Marketplace categories">
     <a class="category-chip{% if not selected_category %} active{% endif %}" href="{{ url_for('home') }}#marketplace"><span class="category-chip-icon">✦</span>All</a>
     {% for category in categories %}
       <a class="category-chip{% if selected_category == category.name %} active{% endif %}" href="{{ url_for('home', category=category.name) }}#marketplace">{{ category.name }}</a>
     {% endfor %}
-  </nav>
+    </nav>
+  </div>
 
   {% if banners %}
   <section class="market-carousel" data-carousel aria-label="CampusLoop marketplace highlights">
@@ -38,6 +46,27 @@
       {% for slide in banners %}<button type="button" class="carousel-dot{% if loop.first %} active{% endif %}" data-carousel-dot="{{ loop.index0 }}" aria-label="Go to slide {{ loop.index }}"></button>{% endfor %}
     </div>
     {% endif %}
+  </section>
+  {% endif %}
+
+  {% if recent_listings %}
+  <section class="home-section just-listed-section" id="just-listed" aria-label="Newly listed items">
+    <div class="home-section-head just-listed-heading">
+      <div><p class="eyebrow">JUST DROPPED</p><h2>New on Campus</h2><p class="just-listed-subtitle">Fresh listings added by students</p></div>
+      <a href="{{ url_for('home') }}#marketplace">Explore all →</a>
+    </div>
+    <div class="just-listed-row">
+      {% for item in recent_listings %}
+        {% set pics=(item.image_names or '').split('|') %}
+        <article class="just-listed-card">
+          <a class="just-listed-image" href="{{ url_for('listing_detail', listing_id=item.id) }}">
+            <img src="{{ url_for('product_image', filename=pics[0]) }}" alt="{{ item.title }}" loading="lazy">
+            <span class="just-listed-badge">NEW</span>
+          </a>
+          <div class="just-listed-body"><span>{{ item.category }}</span><h3><a href="{{ url_for('listing_detail', listing_id=item.id) }}">{{ item.title }}</a></h3><strong>KSh {{ '{:,.0f}'.format(item.price) }}</strong></div>
+        </article>
+      {% endfor %}
+    </div>
   </section>
   {% endif %}
 

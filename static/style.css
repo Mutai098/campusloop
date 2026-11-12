@@ -1079,3 +1079,162 @@
 
 /* Admin homepage banner manager */
 .banner-admin-intro{margin:18px 0 30px}.banner-admin-intro h2{margin-top:0}.banner-edit-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.banner-edit-form label{display:grid;gap:7px;font-weight:750}.banner-edit-form input,.banner-edit-form select,.banner-edit-form textarea{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid #cfded8;border-radius:11px;background:#fff;font:inherit}.banner-edit-form button{justify-self:start}.banner-edit-form>label:nth-of-type(2){grid-column:span 2}.banner-manager-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:26px 0 14px}.banner-manager-heading h2{margin:0}.banner-manager-heading p{margin:5px 0 0}.banner-manager-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.banner-manager-card{min-width:0}.banner-manager-preview{height:180px;position:relative;overflow:hidden;border-radius:14px;background:#e9efec;margin-bottom:16px}.banner-manager-preview img{width:100%;height:100%;object-fit:cover}.banner-category-label{position:absolute;left:12px;bottom:12px;padding:7px 11px;border-radius:30px;background:#10243adf;color:white;font-size:.76rem;font-weight:850}.banner-manager-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:13px;margin-top:15px}.banner-manager-actions form{margin:0}.banner-manager-actions .status{margin-right:auto}@media(max-width:700px){.banner-edit-form,.banner-manager-grid{grid-template-columns:1fr}.banner-edit-form>label:nth-of-type(2){grid-column:auto}.banner-manager-heading{align-items:flex-start;flex-direction:column}.banner-manager-preview{height:155px}}
+
+/* Final mobile homepage layout: compact header, horizontal categories, short slider and balanced two-column cards. */
+@media (max-width:700px){
+  body:not(.conversation-page){overflow-x:hidden}
+  .top{height:66px!important;min-height:66px!important;flex-wrap:nowrap!important;justify-content:space-between!important;gap:8px!important;padding:8px 12px!important}
+  .brand{flex:0 1 auto;min-width:0;font-size:1.16rem!important;gap:8px!important;white-space:nowrap}
+  .brand-mark{width:34px!important;height:34px!important;flex:0 0 34px!important}
+  .mobile-top-actions{display:flex!important;align-items:center;gap:7px!important;margin-left:auto!important;flex:0 0 auto}
+  .mobile-top-actions a{width:40px!important;height:40px!important;min-width:40px!important;min-height:40px!important}
+  .wrap{width:100%;max-width:100%;padding:12px 12px 28px!important;margin:0 auto}
+  .market-home{width:100%;max-width:100%;min-width:0}
+  .market-search-hero{height:49px!important;margin:2px 0 8px!important;padding-left:11px!important;border-radius:12px!important}
+  .market-search-hero input{font-size:.88rem!important;min-width:0}
+  .market-search-submit{height:37px!important;padding:0 11px!important;font-size:.76rem!important}
+  .category-strip{display:flex!important;flex-wrap:nowrap!important;overflow-x:auto!important;gap:13px!important;margin:0 -12px 9px!important;padding:2px 12px 7px!important;white-space:nowrap!important;scrollbar-width:none}
+  .category-chip{height:36px!important;min-height:36px!important;padding:0 2px!important;font-size:.79rem!important;flex:0 0 auto!important}
+  .market-carousel{height:174px!important;min-height:174px!important;margin:0 0 13px!important;border-radius:14px!important}
+  .market-carousel-track,.market-slide-image{height:174px!important;min-height:174px!important}
+  .market-slide-image{width:100%;object-fit:cover!important}
+  .market-slide-copy{left:14px!important;right:46px!important;max-width:76%!important}
+  .market-slide-kicker{font-size:.55rem!important;margin-bottom:5px!important}
+  .market-slide-copy h2{font-size:1.22rem!important;line-height:1.08!important;margin-bottom:5px!important}
+  .market-slide-copy>p:not(.market-slide-kicker){font-size:.69rem!important;line-height:1.3!important;margin-bottom:7px!important}
+  .market-slide-button{padding:7px 10px!important;font-size:.68rem!important}
+  .market-carousel-arrow{width:29px!important;height:29px!important}
+  .home-section{margin-top:14px!important;min-width:0}
+  .home-section-head{align-items:center!important;gap:8px!important;margin-bottom:9px!important}
+  .home-section-head h2{font-size:1.22rem!important;line-height:1.2!important}
+  .home-section-head .eyebrow{display:block!important;font-size:.57rem!important;margin-bottom:3px!important}
+  .home-section-head>a{font-size:.75rem!important}
+  /* Popular cards become a compact two-column grid instead of oversized vertical/scrolling tiles. */
+  .popular-row{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:9px!important;overflow:visible!important;padding:0!important}
+  .popular-card{width:100%!important;min-width:0!important;max-width:none!important;flex:none!important;border-radius:13px!important}
+  .popular-media{height:118px!important;min-height:118px!important}
+  .popular-media>a{display:block!important;width:100%!important;height:100%!important}
+  .popular-media img{display:block!important;width:100%!important;height:100%!important;object-fit:cover!important}
+  .popular-body{padding:8px 9px 10px!important}
+  .popular-body>span{font-size:.66rem!important}
+  .popular-body h3{font-size:.82rem!important;line-height:1.2!important;margin:4px 0 6px!important}
+  .popular-body strong{font-size:.9rem!important}
+  /* Latest listings remain two columns with bounded image height and legible details. */
+  .home-listing-grid,.grid.home-listing-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;width:100%!important}
+  .home-listing-grid>.marketplace-card{width:100%!important;min-width:0!important;max-width:none!important}
+  .marketplace-card .product-image,.marketplace-card .product-image img{display:block!important;width:100%!important;height:128px!important;min-height:0!important;object-fit:cover!important}
+  .marketplace-card .product-body{padding:9px 10px 10px!important}
+  .market-card-location{font-size:.69rem!important;line-height:1.25!important}
+  .market-card-title{font-size:.83rem!important;line-height:1.2!important}
+  .market-card-price{font-size:.98rem!important}
+  .marketplace-card .card-actions-row{font-size:.65rem!important;gap:7px!important;flex-wrap:wrap}
+  .marketplace-card .card-action{font-size:.65rem!important}
+  .home-filters{margin-bottom:12px!important}
+}
+@media(max-width:380px){
+  .brand{font-size:1.08rem!important}
+  .brand-mark{width:31px!important;height:31px!important;flex-basis:31px!important}
+  .mobile-top-actions a{width:37px!important;height:37px!important;min-width:37px!important;min-height:37px!important}
+  .popular-media{height:106px!important;min-height:106px!important}
+  .marketplace-card .product-image,.marketplace-card .product-image img{height:116px!important}
+  .market-card-title{font-size:.79rem!important}
+  .market-card-price{font-size:.92rem!important}
+}
+@media(max-width:700px){
+  .mobile-quick-link{position:relative;display:grid;place-items:center;width:40px;height:40px;min-width:40px;min-height:40px;border-radius:12px;background:#f0f6f3;color:var(--green);text-decoration:none}
+  .mobile-quick-link svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+}
+
+
+/* CampusLoop brand lockup and persistent marketplace category navigation. */
+.brand-mark{background:transparent!important;padding:0!important;overflow:hidden}
+.brand-mark img,.admin-mark img,.welcome-mark img,.welcome-card-icon img{display:block;width:100%;height:100%;object-fit:contain;border-radius:inherit}
+.admin-mark{background:transparent!important;padding:0!important;overflow:hidden}
+.welcome-mark,.welcome-card-icon{background:transparent!important;overflow:hidden}
+.welcome-mark img{width:100%;height:100%}
+.welcome-card-icon img{width:100%;height:100%}
+.marketplace-brand-row{display:flex;align-items:center;margin:0 0 10px}
+.marketplace-brand-lockup{display:inline-flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none}
+.marketplace-brand-lockup>img{width:43px;height:43px;border-radius:12px;display:block;box-shadow:0 5px 14px #123d3118}
+.marketplace-brand-lockup span{display:flex;flex-direction:column;gap:1px}
+.marketplace-brand-lockup strong{font:850 1.12rem Manrope,sans-serif;letter-spacing:-.04em;line-height:1.15}
+.marketplace-brand-lockup small{font-size:.7rem;color:var(--muted);font-weight:650;letter-spacing:.01em}
+.category-strip{position:sticky;top:0;z-index:90;background:rgba(248,250,248,.97);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 7px 14px #173d2d0a}
+.just-listed-section{padding:15px 15px 17px;margin:18px 0 20px!important;border:1px solid #dcece4;border-radius:18px;background:linear-gradient(135deg,#f0faf4 0%,#fff 68%);box-shadow:0 10px 26px #173d2d0a}
+.just-listed-heading{align-items:center;margin-bottom:12px!important}
+.just-listed-heading .eyebrow{margin-bottom:4px;color:#16856c}
+.just-listed-heading h2{margin:0;font-size:1.35rem}
+.just-listed-subtitle{margin:4px 0 0;color:var(--muted);font-size:.78rem}
+.just-listed-heading>a{color:var(--green);font-weight:800;text-decoration:none;font-size:.82rem;white-space:nowrap}
+.just-listed-row{display:flex;gap:11px;overflow-x:auto;padding:2px 1px 5px;scrollbar-width:thin;overscroll-behavior-x:contain}
+.just-listed-card{flex:0 0 168px;min-width:0;overflow:hidden;border:1px solid #e3ece7;border-radius:13px;background:#fff;box-shadow:0 4px 13px #173d2d09}
+.just-listed-image{height:112px;display:block;position:relative;background:#edf3ef;overflow:hidden}
+.just-listed-image img{display:block;width:100%;height:100%;object-fit:cover}
+.just-listed-badge{position:absolute;left:8px;top:8px;padding:4px 7px;border-radius:20px;background:#d8f16b;color:#173d31;font-size:.61rem;font-weight:900;letter-spacing:.06em}
+.just-listed-body{padding:8px 9px 10px}
+.just-listed-body>span{font-size:.64rem;color:var(--green);font-weight:800}
+.just-listed-body h3{margin:4px 0 6px;font-size:.79rem;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.just-listed-body h3 a{color:var(--ink);text-decoration:none}
+.just-listed-body strong{font:850 .88rem Manrope,sans-serif;color:#187ee9}
+@media(max-width:700px){
+ .marketplace-brand-row{margin:0 0 8px}
+ .marketplace-brand-lockup>img{width:39px;height:39px;border-radius:11px}
+ .marketplace-brand-lockup strong{font-size:1.04rem}
+ .marketplace-brand-lockup small{font-size:.66rem}
+ .category-strip{top:0!important;gap:13px!important;padding:8px 12px 9px!important;margin-top:0!important;margin-bottom:10px!important;border-bottom:1px solid #e1eae5;box-shadow:0 7px 14px #173d2d10}
+ .just-listed-section{padding:12px 11px 13px;margin:14px 0 16px!important;border-radius:15px}
+ .just-listed-heading h2{font-size:1.12rem}
+ .just-listed-subtitle{font-size:.7rem}
+ .just-listed-card{flex-basis:145px;border-radius:11px}
+ .just-listed-image{height:96px}
+ .just-listed-body{padding:7px 8px 9px}
+ .just-listed-body h3{font-size:.75rem}
+ .just-listed-body strong{font-size:.84rem}
+}
+
+
+/* Mobile: keep the brand, search and horizontal categories together; the promo carousel scrolls normally. */
+@media (max-width:700px){
+  .marketplace-sticky-header{
+    position:sticky;
+    top:0;
+    z-index:120;
+    margin:0 -12px 12px;
+    padding:calc(env(safe-area-inset-top, 0px) + 9px) 12px 0;
+    background:rgba(248,250,248,.98);
+    -webkit-backdrop-filter:blur(14px);
+    backdrop-filter:blur(14px);
+    box-shadow:0 7px 16px #173d2d12;
+  }
+  .marketplace-brand-row{margin:0 0 8px!important;min-height:42px}
+  .marketplace-brand-lockup>img{width:42px!important;height:42px!important}
+  .market-search-hero{margin:0 0 7px!important}
+  .marketplace-sticky-header .category-strip{
+    position:relative!important;
+    top:auto!important;
+    z-index:auto!important;
+    margin:0 -12px!important;
+    padding:3px 12px 9px!important;
+    background:transparent!important;
+    box-shadow:none!important;
+    border-bottom:1px solid #e1eae5;
+  }
+  .market-carousel{position:relative;margin-top:0!important}
+}
+
+
+/* Empty marketplace: retain a real scroll area so the sticky header can be tested and remains pinned even before the first listing. */
+@media (max-width:700px){
+  .market-home-empty{
+    min-height:calc(100dvh + 180px);
+    min-height:calc(100vh + 180px);
+  }
+  .market-home-empty .marketplace-sticky-header{
+    position:-webkit-sticky!important;
+    position:sticky!important;
+    top:0!important;
+  }
+  .market-home-empty #marketplace{
+    min-height:220px;
+  }
+}
