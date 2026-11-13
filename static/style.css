@@ -1275,3 +1275,12 @@
  .marketplace-sticky-header .category-strip{margin-top:0!important;padding-top:7px!important}
 }
 @media(min-width:701px){.new-on-campus-top-link{display:flex!important}}
+
+/* Mobile correction: keep the New on Campus swinging animation visible. */
+@media (max-width:700px){
+  .new-on-campus-top-link{
+    animation:campusNewSwing 2.8s ease-in-out infinite!important;
+    -webkit-animation:campusNewSwing 2.8s ease-in-out infinite!important;
+    will-change:transform;
+  }
+}
