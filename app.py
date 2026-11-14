@@ -878,8 +878,8 @@ def register():
           <p>Please verify your email address so your account can receive marketplace and account-recovery emails.</p>
           <p><a href="{verify_link}" style="display:inline-block;background:#14856c;color:#fff;text-decoration:none;padding:13px 20px;border-radius:10px;font-weight:700">Verify my email</a></p>
           <p style="color:#66776f;font-size:13px">This verification link expires in 30 minutes. If you did not create this account, you can ignore this email.</p>
-          <p>â€” CampusLoop Team</p></div></div>'''
-        sent = send_email(student.email, 'Welcome to CampusLoop â€” verify your email',
+          <p>— CampusLoop Team</p></div></div>'''
+        sent = send_email(student.email, 'Welcome to CampusLoop — verify your email',
                           f'Welcome to CampusLoop, {full_name}! Your account was created successfully and is ready for verification. Verify your email here: {verify_link}', html)
         if sent:
             flash('Welcome to CampusLoop! Check your email and verify your address before signing in.', 'success')
