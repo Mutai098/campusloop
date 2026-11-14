@@ -1,0 +1,18 @@
+warning: in the working copy of 'static/style.css', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/static/style.css b/static/style.css[m
+[1mindex 0c6bfef..13180eb 100644[m
+[1m--- a/static/style.css[m
+[1m+++ b/static/style.css[m
+[36m@@ -1275,3 +1275,12 @@[m
+  .marketplace-sticky-header .category-strip{margin-top:0!important;padding-top:7px!important}[m
+ }[m
+ @media(min-width:701px){.new-on-campus-top-link{display:flex!important}}[m
+[32m+[m
+[32m+[m[32m/* Mobile correction: keep the New on Campus swinging animation visible. */[m
+[32m+[m[32m@media (max-width:700px){[m
+[32m+[m[32m  .new-on-campus-top-link{[m
+[32m+[m[32m    animation:campusNewSwing 2.8s ease-in-out infinite!important;[m
+[32m+[m[32m    -webkit-animation:campusNewSwing 2.8s ease-in-out infinite!important;[m
+[32m+[m[32m    will-change:transform;[m
+[32m+[m[32m  }[m
+[32m+[m[32m}[m

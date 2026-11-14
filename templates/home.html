@@ -2,6 +2,7 @@
 {% block title %}CampusLoop | Student marketplace{% endblock %}
 {% block content %}
 <section class="market-home{% if not listings %} market-home-empty{% endif %}">
+  {% if popup_notifications %}<aside class="listing-match-toasts" aria-live="polite" aria-label="New listing notifications">{% for note in popup_notifications %}<a class="listing-match-toast" href="{{ note.link }}"><span class="toast-bell">🔔</span><span><strong>{{ note.title }}</strong><small>{{ note.body }} · View item →</small></span><span role="button" tabindex="0" class="toast-close" aria-label="Dismiss" onclick="event.preventDefault();this.closest('.listing-match-toast').remove()">×</span></a>{% endfor %}</aside>{% endif %}
   <div class="marketplace-sticky-header">
     <div class="marketplace-brand-row">
       <a class="marketplace-brand-lockup" href="{{ url_for('home') }}" aria-label="CampusLoop home">
@@ -73,9 +74,9 @@
   </section>
   {% endif %}
 
-  {% if popular_listings %}
   <section class="home-section" id="popular">
-    <div class="home-section-head"><div><p class="eyebrow">WHAT STUDENTS ARE VIEWING</p><h2>Popular Near You</h2></div><a href="{{ url_for('home') }}#marketplace">See all →</a></div>
+    <div class="home-section-head"><div><p class="eyebrow">WHAT STUDENTS ARE VIEWING</p><h2>Popular Near You</h2><p class="muted">Trending listings, refreshed using student views and your interests.</p></div><a href="{{ url_for('popular_listings_page') }}">View all →</a></div>
+    {% if popular_listings %}
     <div class="popular-row">
       {% for item in popular_listings %}
         {% set pics=(item.image_names or '').split('|') %}
@@ -94,8 +95,8 @@
         </article>
       {% endfor %}
     </div>
+    {% else %}<div class="empty compact-empty"><h3>Popular listings will appear here</h3><p>As students view and add items, the most viewed listings will show here.</p></div>{% endif %}
   </section>
-  {% endif %}
 
   <section class="home-section" id="marketplace">
     <div class="home-section-head">
@@ -139,6 +140,34 @@
 </section>
 
 <script>
+(function(){
+  const row=document.querySelector('#popular .popular-row');
+  if(!row) return;
+  async function refreshPopular(){
+    try{
+      const response=await fetch('{{ url_for('popular_feed') }}',{credentials:'same-origin',headers:{'X-Requested-With':'fetch'}});
+      if(!response.ok) return;
+      const payload=await response.json();
+      if(!Array.isArray(payload.items)) return;
+      row.replaceChildren();
+      payload.items.forEach(item=>{
+        const card=document.createElement('article'); card.className='popular-card';
+        const media=document.createElement('div'); media.className='popular-media';
+        const imageLink=document.createElement('a'); imageLink.href=item.url;
+        const image=document.createElement('img'); image.src=item.image; image.alt=item.title; image.loading='lazy'; imageLink.append(image); media.append(imageLink);
+        const body=document.createElement('div'); body.className='popular-body';
+        const category=document.createElement('span'); category.textContent=item.category;
+        const heading=document.createElement('h3'); const titleLink=document.createElement('a'); titleLink.href=item.url; titleLink.textContent=item.title; heading.append(titleLink);
+        const price=document.createElement('strong'); price.textContent='KSh '+Number(item.price).toLocaleString('en-KE',{maximumFractionDigits:0});
+        body.append(category,heading,price); card.append(media,body); row.append(card);
+      });
+    }catch(_e){}
+  }
+  setInterval(refreshPopular,60000);
+})();
+</script>
+<script>
+document.querySelectorAll('.listing-match-toast').forEach((toast)=>{setTimeout(()=>{toast.classList.add('toast-hide');setTimeout(()=>toast.remove(),350);},3000);});
 (function(){
   const carousel=document.querySelector('[data-carousel]');
   if(!carousel) return;

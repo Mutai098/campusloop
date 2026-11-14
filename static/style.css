@@ -1276,11 +1276,10 @@
 }
 @media(min-width:701px){.new-on-campus-top-link{display:flex!important}}
 
-/* Mobile correction: keep the New on Campus swinging animation visible. */
-@media (max-width:700px){
-  .new-on-campus-top-link{
-    animation:campusNewSwing 2.8s ease-in-out infinite!important;
-    -webkit-animation:campusNewSwing 2.8s ease-in-out infinite!important;
-    will-change:transform;
-  }
-}
+
+/* Personalized fresh-listing toast and live popularity page. */
+.listing-match-toasts{position:fixed;right:18px;top:90px;z-index:1200;display:grid;gap:10px;width:min(370px,calc(100vw - 28px));pointer-events:none}
+.listing-match-toast{pointer-events:auto;display:flex;align-items:flex-start;gap:11px;padding:14px;background:#fff;color:#18352e;border:1px solid rgba(20,133,108,.22);border-radius:15px;box-shadow:0 12px 34px rgba(16,42,35,.2);text-decoration:none;animation:listingToastIn .22s ease-out}
+.listing-match-toast strong{display:block;font-size:14px;line-height:1.35}.listing-match-toast small{display:block;margin-top:4px;color:#62736d;font-size:12px;line-height:1.4}.toast-bell{font-size:20px}.toast-close{margin-left:auto;border:0;background:transparent;color:#64736e;font-size:20px;cursor:pointer}.listing-match-toast.toast-hide{opacity:0;transform:translateX(16px);transition:opacity .3s,transform .3s}
+@keyframes listingToastIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:translateX(0)}}
+@media(max-width:700px){.listing-match-toasts{top:calc(78px + env(safe-area-inset-top,0px));right:10px;width:min(350px,calc(100vw - 20px))}}

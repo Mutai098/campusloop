@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Most viewed items | CampusLoop{% endblock %}
+{% block content %}
+<section class="page-shell popular-page">
+  <div class="section-head"><div><p class="eyebrow">TRENDING ON CAMPUS</p><h1>Most viewed items</h1><p class="muted">Rankings refresh whenever students view listings. Your browsing interests help order relevant items.</p></div><a class="button light" href="{{ url_for('home') }}#popular">Back to marketplace</a></div>
+  <div class="grid home-listing-grid">
+  {% for item in listings %}{% set pics=(item.image_names or '').split('|') %}
+    <article class="product marketplace-card"><div class="marketplace-media"><a class="product-image" href="{{ url_for('listing_detail', listing_id=item.id) }}"><img src="{{ url_for('product_image', filename=pics[0]) }}" alt="{{ item.title }}" loading="lazy"></a></div><div class="product-body"><div class="market-card-location">⌖ {{ item.location.name if item.location else 'Campus location' }}</div><h3 class="market-card-title"><a href="{{ url_for('listing_detail', listing_id=item.id) }}">{{ item.title }}</a></h3><div class="market-card-price">KSh {{ '{:,.0f}'.format(item.price) }}</div><div class="card-actions-row"><span>◉ {{ item.views or 0 }} views</span></div></div></article>
+  {% else %}<div class="empty"><h3>No popular listings yet</h3><p>Listings will appear here as students start viewing them.</p></div>{% endfor %}
+  </div>
+</section>
+{% endblock %}
+<script>
+// The full popularity list is re-ranked from current view counts every minute.
+setInterval(()=>{const y=window.scrollY;sessionStorage.setItem('campusloopPopularScroll',String(y));window.location.reload();},60000);
+window.addEventListener('load',()=>{const y=sessionStorage.getItem('campusloopPopularScroll');if(y!==null){sessionStorage.removeItem('campusloopPopularScroll');window.scrollTo(0,Number(y)||0);}});
+</script>

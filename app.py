@@ -5,7 +5,7 @@ from email.message import EmailMessage
 from decimal import Decimal, ROUND_HALF_UP
 from urllib.parse import quote
 import requests
-from flask import Flask, render_template, request, redirect, url_for, flash, session, send_from_directory, abort
+from flask import Flask, render_template, request, redirect, url_for, flash, session, send_from_directory, abort, jsonify
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -271,6 +271,21 @@ class ListingView(db.Model):
     viewed_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
     __table_args__ = (UniqueConstraint('listing_id', 'student_id', name='uq_listing_view_account'),)
 
+class StudentInterest(db.Model):
+    __tablename__ = 'student_interest'
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), nullable=False, index=True)
+    interest_type = db.Column(db.String(24), nullable=False)  # category, keyword, location
+    value = db.Column(db.String(120), nullable=False)
+    weight = db.Column(db.Integer, default=1, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    __table_args__ = (db.UniqueConstraint('student_id', 'interest_type', 'value', name='uq_student_interest_value'),)
+
+class StudentMarketplaceState(db.Model):
+    __tablename__ = 'student_marketplace_state'
+    student_id = db.Column(db.Integer, db.ForeignKey('student.id'), primary_key=True)
+    last_listing_check_at = db.Column(db.DateTime, nullable=True)
+
 class Payment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     listing_id = db.Column(db.Integer, db.ForeignKey('listing.id'), nullable=False, unique=True)
@@ -377,6 +392,7 @@ class Notification(db.Model):
     kind = db.Column(db.String(40), default='general', nullable=False)
     link = db.Column(db.String(255), nullable=True)
     is_read = db.Column(db.Boolean, default=False, nullable=False)
+    popup_shown = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, server_default=db.func.now(), nullable=False)
     student = db.relationship('Student', backref='notifications')
 
@@ -643,42 +659,126 @@ def assetlinks():
 ]
 ''', 200, {'Content-Type': 'application/json'}
 
+def remember_interest(student_id, interest_type, value, amount=1):
+    value = (value or '').strip()[:120]
+    if not student_id or not value:
+        return
+    row = StudentInterest.query.filter_by(student_id=student_id, interest_type=interest_type, value=value).first()
+    if row:
+        row.weight = min((row.weight or 1) + amount, 100)
+        row.updated_at = datetime.utcnow()
+    else:
+        db.session.add(StudentInterest(student_id=student_id, interest_type=interest_type, value=value, weight=max(1, amount)))
+
+def student_interest_rows(student_id):
+    if not student_id:
+        return []
+    return StudentInterest.query.filter_by(student_id=student_id).order_by(StudentInterest.weight.desc(), StudentInterest.updated_at.desc()).limit(30).all()
+
+def listing_matches_interests(listing, interests):
+    title = (listing.title or '').lower()
+    description = (listing.description or '').lower()
+    category = (listing.category or '').lower()
+    for interest in interests:
+        value = (interest.value or '').lower()
+        if interest.interest_type == 'category' and value == category:
+            return True
+        if interest.interest_type == 'keyword' and value and (value in title or value in description or value in category):
+            return True
+    return False
+
+def create_matching_listing_notifications(student_id):
+    """Create one persistent notification per student/listing match; never touch message notifications."""
+    interests = student_interest_rows(student_id)
+    state = db.session.get(StudentMarketplaceState, student_id)
+    now = datetime.utcnow()
+    since = state.last_listing_check_at if state and state.last_listing_check_at else now - timedelta(days=7)
+    fresh = Listing.query.filter(Listing.status == 'approved', Listing.seller_id != student_id, or_(Listing.created_at > since, Listing.new_until > since)).order_by(Listing.created_at.desc()).limit(80).all()
+    for item in fresh:
+        if not interests or not listing_matches_interests(item, interests):
+            continue
+        link = url_for('listing_detail', listing_id=item.id)
+        exists = Notification.query.filter_by(student_id=student_id, kind='listing_match', link=link).first()
+        if not exists:
+            db.session.add(Notification(student_id=student_id, title=f'New {item.category} listing: {item.title}', body='A newly posted item matches something you have viewed or searched for.', kind='listing_match', link=link, is_read=False, popup_shown=False))
+    if not state:
+        state = StudentMarketplaceState(student_id=student_id, last_listing_check_at=now)
+        db.session.add(state)
+    else:
+        state.last_listing_check_at = now
+
+def rank_popular_for_student(items, student_id):
+    interests = student_interest_rows(student_id) if student_id else []
+    categories = {x.value.lower(): x.weight for x in interests if x.interest_type == 'category'}
+    keywords = [(x.value.lower(), x.weight) for x in interests if x.interest_type == 'keyword']
+    locations = {x.value.lower(): x.weight for x in interests if x.interest_type == 'location'}
+    def score(item):
+        title = (item.title or '').lower(); desc = (item.description or '').lower(); cat = (item.category or '').lower()
+        relevance = categories.get(cat, 0) * 4
+        relevance += sum(weight * 2 for word, weight in keywords if word and (word in title or word in desc or word in cat))
+        loc = (item.location.name if item.location else '').lower()
+        relevance += locations.get(loc, 0) * 3
+        # Views are the strongest cold-start signal; a small recency component rotates new popular items upward.
+        age_hours = max(0, (datetime.utcnow() - (item.created_at or datetime.utcnow())).total_seconds() / 3600)
+        freshness = max(0, 24 - age_hours) / 24
+        return ((item.views or 0) * 10 + relevance + freshness, item.views or 0, item.id)
+    return sorted(items, key=score, reverse=True)
+
+@app.route('/popular')
+@student_required
+def popular_listings_page():
+    sid = session['student_id']
+    items = Listing.query.filter(Listing.status == 'approved', Listing.seller_id != sid).all()
+    ranked = rank_popular_for_student(items, sid)
+    return render_template('popular.html', listings=ranked, title='Most viewed items')
+
+@app.route('/popular/feed')
+@student_required
+def popular_feed():
+    sid = session['student_id']
+    items = rank_popular_for_student(Listing.query.filter(Listing.status == 'approved', Listing.seller_id != sid).all(), sid)[:6]
+    return jsonify(items=[{
+        'id': item.id, 'title': item.title, 'category': item.category,
+        'price': item.price, 'views': item.views or 0,
+        'url': url_for('listing_detail', listing_id=item.id),
+        'image': url_for('product_image', filename=(item.image_names or '').split('|')[0])
+    } for item in items])
+
 @app.route('/')
 def home():
-    # New visitors see the welcome/entry page. Logged-in students go straight to the marketplace.
     if not session.get('student_id'):
         return render_template('welcome.html')
-    listings_query = Listing.query.filter(Listing.status == 'approved')
-    # Students should browse other students' approved listings, not their own.
     current_student_id = session.get('student_id')
-    if current_student_id:
-        listings_query = listings_query.filter(Listing.seller_id != current_student_id)
+    listings_query = Listing.query.filter(Listing.status == 'approved', Listing.seller_id != current_student_id)
     all_listings = listings_query.order_by(Listing.id.desc()).all()
 
-    # Homepage hero slides are built from real approved marketplace photos so the
-    # carousel stays fresh without introducing external image dependencies.
+    # Record search/category intent so later fresh listings can be matched to the student.
+    selected = request.args.get('category', '').strip()
+    q = request.args.get('q', '').strip()
+    if selected:
+        remember_interest(current_student_id, 'category', selected, 2)
+    if q:
+        for word in re.findall(r'[A-Za-z0-9]{3,}', q.lower())[:6]:
+            remember_interest(current_student_id, 'keyword', word, 2)
+    create_matching_listing_notifications(current_student_id)
+
+    # Remember locations of listings the student opens; these become a proximity signal.
+    interests = student_interest_rows(current_student_id)
     carousel_listings = []
     seen_categories = set()
     for item in all_listings:
         key = (item.category or 'Other').strip().lower()
         if key not in seen_categories:
-            carousel_listings.append(item)
-            seen_categories.add(key)
-        if len(carousel_listings) >= 5:
-            break
+            carousel_listings.append(item); seen_categories.add(key)
+        if len(carousel_listings) >= 5: break
     if len(carousel_listings) < 5:
         used_ids = {item.id for item in carousel_listings}
         for item in all_listings:
-            if item.id not in used_ids:
-                carousel_listings.append(item)
-            if len(carousel_listings) >= 5:
-                break
+            if item.id not in used_ids: carousel_listings.append(item)
+            if len(carousel_listings) >= 5: break
 
-    popular_listings = sorted(all_listings, key=lambda item: (item.views or 0, item.id), reverse=True)[:6]
+    popular_listings = rank_popular_for_student(all_listings, current_student_id)[:6]
     listings = list(all_listings)
-    categories = Category.query.filter_by(active=True).order_by(Category.name).all()
-    selected = request.args.get('category', '').strip()
-    q = request.args.get('q', '').strip()
     try: min_price = float(request.args.get('min_price', '') or 0)
     except ValueError: min_price = 0
     try: max_price = float(request.args.get('max_price', '') or 0)
@@ -689,10 +789,13 @@ def home():
     if min_price: listings = [item for item in listings if item.price >= min_price]
     if max_price: listings = [item for item in listings if item.price <= max_price]
     recent_listings = [item for item in listings if listing_is_new(item)][:6]
-    bookmarked_ids = set()
-    if session.get('student_id'):
-        bookmarked_ids = {b.listing_id for b in Bookmark.query.filter_by(student_id=session['student_id']).all()}
-    return render_template('home.html', listings=listings, recent_listings=recent_listings, popular_listings=popular_listings, carousel_listings=carousel_listings, banners=Banner.query.filter_by(active=True).order_by(Banner.sort_order, Banner.id).all(), categories=categories, selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''))
+    bookmarked_ids = {b.listing_id for b in Bookmark.query.filter_by(student_id=current_student_id).all()}
+
+    # One-time corner toast: mark only listing-match notifications as displayed; keep them in Notifications.
+    popup_notifications = Notification.query.filter_by(student_id=current_student_id, kind='listing_match', popup_shown=False).order_by(Notification.id.desc()).limit(3).all()
+    for note in popup_notifications: note.popup_shown = True
+    db.session.commit()
+    return render_template('home.html', listings=listings, recent_listings=recent_listings, popular_listings=popular_listings, carousel_listings=carousel_listings, banners=Banner.query.filter_by(active=True).order_by(Banner.sort_order, Banner.id).all(), categories=Category.query.filter_by(active=True).order_by(Category.name).all(), selected_category=selected, bookmarked_ids=bookmarked_ids, q=q, min_price=request.args.get('min_price',''), max_price=request.args.get('max_price',''), popup_notifications=popup_notifications)
 
 def normalize_id(value):
     return re.sub(r'[^A-Z0-9]', '', (value or '').upper())
@@ -1200,6 +1303,11 @@ def listing_detail(listing_id):
         if existing_view is None:
             db.session.add(ListingView(listing_id=listing.id, student_id=student_id))
             listing.views = (listing.views or 0) + 1
+            remember_interest(student_id, 'category', listing.category, 2)
+            if listing.location:
+                remember_interest(student_id, 'location', listing.location.name, 1)
+            for word in re.findall(r'[A-Za-z0-9]{3,}', (listing.title or '').lower())[:5]:
+                remember_interest(student_id, 'keyword', word, 1)
             db.session.commit()
     blocked_by_me = bool(student_id and listing.seller_id != student_id and StudentBlock.query.filter_by(blocker_id=student_id, blocked_id=listing.seller_id).first())
     blocked_by_other = bool(student_id and listing.seller_id != student_id and StudentBlock.query.filter_by(blocker_id=listing.seller_id, blocked_id=student_id).first())
@@ -2072,6 +2180,8 @@ with app.app_context():
         ensure_column('student','profile_picture','VARCHAR(255)')
     if 'message' in tables:
         ensure_column('message','image_name','VARCHAR(255)')
+    if 'notification' in tables:
+        ensure_column('notification','popup_shown','BOOLEAN NOT NULL DEFAULT FALSE')
     if 'category' in tables:
         ensure_column('category','specifications','TEXT')
         ensure_column('category','buying_tips','TEXT')
