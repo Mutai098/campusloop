@@ -2,6 +2,10 @@
 {% block title %}CampusLoop | Student marketplace{% endblock %}
 {% block content %}
 <section class="market-home{% if not listings %} market-home-empty{% endif %}">
+  <div class="market-pull-refresh" id="marketPullRefresh" aria-live="polite" aria-atomic="true">
+    <span class="market-pull-spinner"><img src="{{ url_for('static', filename='campusloop-mark.svg') }}" alt="CampusLoop"></span>
+    <span class="market-pull-label">Pull to refresh</span>
+  </div>
   {% if popup_notifications %}<aside class="listing-match-toasts" aria-live="polite" aria-label="New listing notifications">{% for note in popup_notifications %}<a class="listing-match-toast" href="{{ note.link }}"><span class="toast-bell">🔔</span><span><strong>{{ note.title }}</strong><small>{{ note.body }} · View item →</small></span><span role="button" tabindex="0" class="toast-close" aria-label="Dismiss" onclick="event.preventDefault();this.closest('.listing-match-toast').remove()">×</span></a>{% endfor %}</aside>{% endif %}
   <div class="marketplace-sticky-header">
     <div class="marketplace-brand-row">
@@ -163,7 +167,8 @@
       });
     }catch(_e){}
   }
-  setInterval(refreshPopular,60000);
+  if(window.__campusPopularRefreshTimer) clearInterval(window.__campusPopularRefreshTimer);
+  window.__campusPopularRefreshTimer=setInterval(refreshPopular,60000);
 })();
 </script>
 <script>
@@ -175,6 +180,7 @@ document.querySelectorAll('.listing-match-toast').forEach((toast)=>{setTimeout((
   const dots=[...carousel.querySelectorAll('[data-carousel-dot]')];
   const prev=carousel.querySelector('[data-carousel-prev]');
   const next=carousel.querySelector('[data-carousel-next]');
+  if(window.__campusCarouselTimer) clearInterval(window.__campusCarouselTimer);
   let index=0, timer=null;
   function show(nextIndex){
     index=(nextIndex+slides.length)%slides.length;
@@ -198,6 +204,122 @@ document.querySelectorAll('.listing-match-toast').forEach((toast)=>{setTimeout((
   carousel.addEventListener('touchstart',e=>{touchStart=e.changedTouches[0].clientX;stop();},{passive:true});
   carousel.addEventListener('touchend',e=>{const delta=e.changedTouches[0].clientX-touchStart;if(Math.abs(delta)>45) show(index+(delta<0?1:-1));start();},{passive:true});
   start();
+})();
+</script>
+<script>
+(function(){
+  if(window.__campusPullRefreshInstalled) return;
+  window.__campusPullRefreshInstalled=true;
+  const threshold=68;
+  const maxPull=96;
+  let startY=null;
+  let pullDistance=0;
+  let tracking=false;
+  let refreshing=false;
+  const getRoot=()=>document.querySelector('.market-home');
+  const getIndicator=()=>document.getElementById('marketPullRefresh');
+  function setPull(value){
+    const indicator=getIndicator();
+    if(!indicator) return;
+    pullDistance=Math.max(0,Math.min(maxPull,value));
+    indicator.style.height=pullDistance+'px';
+    indicator.classList.toggle('is-ready',pullDistance>=threshold);
+    const label=indicator.querySelector('.market-pull-label');
+    if(label) label.textContent=pullDistance>=threshold?'Release to refresh':'Pull to refresh';
+  }
+  function collapse(){
+    const indicator=getIndicator();
+    if(indicator){
+      indicator.classList.remove('is-refreshing','is-ready');
+      indicator.style.height='0px';
+      const label=indicator.querySelector('.market-pull-label');
+      if(label) label.textContent='Pull to refresh';
+    }
+    pullDistance=0; startY=null; tracking=false;
+  }
+  async function refreshMarketplace(){
+    if(refreshing) return;
+    refreshing=true;
+    const indicator=getIndicator();
+    if(indicator){
+      indicator.classList.add('is-refreshing');
+      indicator.classList.remove('is-ready');
+      indicator.style.height='88px';
+      const label=indicator.querySelector('.market-pull-label');
+      if(label) label.textContent='Refreshing CampusLoop…';
+    }
+    try{
+      const url=new URL(window.location.href);
+      url.hash='';
+      const response=await fetch(url.toString(),{
+        method:'GET',cache:'no-store',credentials:'same-origin',
+        headers:{'X-Requested-With':'CampusLoop-Pull-Refresh','Accept':'text/html'}
+      });
+      if(!response.ok) throw new Error('Marketplace refresh failed');
+      const html=await response.text();
+      const parsed=new DOMParser().parseFromString(html,'text/html');
+      const freshRoot=parsed.querySelector('.market-home');
+      const currentRoot=getRoot();
+      if(!freshRoot || !currentRoot) throw new Error('Marketplace content unavailable');
+      const preservedIndicator=getIndicator();
+      const freshNodes=Array.from(freshRoot.childNodes).filter(node=>!(node.nodeType===1 && node.id==='marketPullRefresh'));
+      currentRoot.replaceChildren(preservedIndicator,...freshNodes.map(node=>document.importNode(node,true)));
+      // Re-run inline page scripts after swapping in the freshly rendered marketplace.
+      currentRoot.querySelectorAll('script').forEach(oldScript=>{
+        const newScript=document.createElement('script');
+        Array.from(oldScript.attributes).forEach(attr=>newScript.setAttribute(attr.name,attr.value));
+        newScript.textContent=oldScript.textContent;
+        oldScript.replaceWith(newScript);
+      });
+    }catch(error){
+      // Keep the existing marketplace visible if the network request fails.
+    }finally{
+      window.setTimeout(()=>{
+        refreshing=false;
+        collapse();
+      },350);
+    }
+  }
+  document.addEventListener('touchstart',function(event){
+    if(refreshing || event.touches.length!==1 || window.scrollY>1) return;
+    if(!event.target.closest('.market-home')) return;
+    startY=event.touches[0].clientY;
+    pullDistance=0;
+    tracking=true;
+  },{passive:true});
+  document.addEventListener('touchmove',function(event){
+    if(!tracking || refreshing || startY===null || event.touches.length!==1) return;
+    if(window.scrollY>1){tracking=false;return;}
+    const delta=event.touches[0].clientY-startY;
+    if(delta<=0){setPull(0);return;}
+    setPull(delta*.48);
+  },{passive:true});
+  document.addEventListener('touchend',function(){
+    if(!tracking || refreshing) return;
+    const shouldRefresh=pullDistance>=threshold;
+    tracking=false; startY=null;
+    if(shouldRefresh) refreshMarketplace();
+    else collapse();
+  },{passive:true});
+  document.addEventListener('touchcancel',function(){if(!refreshing) collapse();},{passive:true});
+  // Desktop testing and touch-enabled laptops can use a downward pointer drag too.
+  let pointerStart=null;
+  document.addEventListener('pointerdown',function(event){
+    if(event.pointerType==='touch' || event.button!==0 || refreshing || window.scrollY>1 || !event.target.closest('.market-home')) return;
+    pointerStart=event.clientY; tracking=true; pullDistance=0;
+  },{passive:true});
+  document.addEventListener('pointermove',function(event){
+    if(pointerStart===null || !tracking || refreshing || window.scrollY>1) return;
+    const delta=event.clientY-pointerStart;
+    if(delta>0) setPull(delta*.48);
+  },{passive:true});
+  document.addEventListener('pointerup',function(){
+    if(pointerStart===null) return;
+    const shouldRefresh=pullDistance>=threshold;
+    pointerStart=null; tracking=false;
+    if(shouldRefresh) refreshMarketplace(); else collapse();
+  },{passive:true});
+  document.addEventListener('pointercancel',function(){pointerStart=null;if(!refreshing)collapse();},{passive:true});
 })();
 </script>
 {% endblock %}

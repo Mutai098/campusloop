@@ -1,4 +1,4 @@
-const CACHE_NAME = 'campusloop-static-v2';
+const CACHE_NAME = 'campusloop-static-v3';
 const STATIC_ASSETS = [
   '/static/style.css',
   '/static/favicon.svg',

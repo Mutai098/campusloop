@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="{% if request.endpoint == 'conversation_view' %}conversation-page{% endif %}">
+<body class="{% if request.endpoint == 'conversation_view' %}conversation-page{% elif request.endpoint == 'home' %}marketplace-page{% endif %}">
 <div class="page-loading-overlay" id="pageLoadingOverlay" aria-hidden="true"><div class="page-loading-card"><span class="page-loading-spinner" aria-hidden="true"></span><span>Loading CampusLoop…</span></div></div>
 
 <main class="wrap{% if request.endpoint == 'home' %} home-wrap{% endif %}">
