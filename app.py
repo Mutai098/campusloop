@@ -626,7 +626,13 @@ def student_required(fn):
         if not sid:
             flash('Please sign in to continue.', 'warning'); return redirect(url_for('login'))
         student = db.session.get(Student, sid)
-        if not student or student.status == 'suspended':
+        if not student:
+            # An administrator may have permanently deleted this account in another session.
+            # Reject the stale signed-in cookie on the very next request.
+            session.clear()
+            flash('This CampusLoop account has been deleted and is no longer available. Please contact support if you believe this is an error.', 'danger')
+            return redirect(url_for('login'))
+        if student.status == 'suspended':
             session.pop('student_id', None)
             flash('This account is suspended. Contact CampusLoop support if you believe this is a mistake.', 'danger')
             return redirect(url_for('login'))
@@ -1050,6 +1056,8 @@ def delete_account():
         ConversationRead.query.filter_by(student_id=student_id).delete(synchronize_session=False)
         ConversationUserState.query.filter_by(student_id=student_id).delete(synchronize_session=False)
         InboxSeen.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+        StudentInterest.query.filter_by(student_id=student_id).delete(synchronize_session=False)
+        StudentMarketplaceState.query.filter_by(student_id=student_id).delete(synchronize_session=False)
         ListingView.query.filter_by(student_id=student_id).delete(synchronize_session=False)
         Bookmark.query.filter_by(student_id=student_id).delete(synchronize_session=False)
         Notification.query.filter_by(student_id=student_id).delete(synchronize_session=False)
@@ -2073,7 +2081,9 @@ def admin_student_action(student_id, action):
         listings = Listing.query.filter_by(seller_id=student.id).all()
         conversations = Conversation.query.filter((Conversation.buyer_id == student.id) | (Conversation.seller_id == student.id)).all()
         for conversation in conversations:
+            # Remove per-participant inbox/read state before deleting its conversation.
             ConversationRead.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
+            ConversationUserState.query.filter_by(conversation_id=conversation.id).delete(synchronize_session=False)
             db.session.delete(conversation)
         db.session.flush()
         for listing in listings:
@@ -2086,14 +2096,26 @@ def admin_student_action(student_id, action):
                     try: (PRODUCT_UPLOADS / filename).unlink(missing_ok=True)
                     except Exception: pass
             db.session.delete(listing)
+        # Clear every student-owned row that has a foreign key to student.id.
+        # ListingView rows include listings viewed by this student, not only listings they own.
+        ListingView.query.filter_by(student_id=student.id).delete(synchronize_session=False)
         Bookmark.query.filter_by(student_id=student.id).delete(synchronize_session=False)
         Payment.query.filter_by(student_id=student.id).delete(synchronize_session=False)
         Notification.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+        InboxSeen.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+        StudentInterest.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+        StudentMarketplaceState.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+        StudentBlock.query.filter(
+            (StudentBlock.blocker_id == student.id) | (StudentBlock.blocked_id == student.id)
+        ).delete(synchronize_session=False)
+        ConversationUserState.query.filter_by(student_id=student.id).delete(synchronize_session=False)
+        ConversationRead.query.filter_by(student_id=student.id).delete(synchronize_session=False)
         Message.query.filter_by(sender_id=student.id).delete(synchronize_session=False)
         if student.profile_picture:
             try: (PROFILE_UPLOADS / student.profile_picture).unlink(missing_ok=True)
             except Exception: pass
         db.session.delete(student)
+        db.session.flush()  # Execute the parent-row DELETE before showing a success message.
         db.session.commit()
         flash(f'{username} account and all associated listings, messages, favourites and notifications were permanently deleted.', 'success')
         return redirect(url_for('admin_dashboard'))
